@@ -1,0 +1,258 @@
+// AI 聚合群聊平台 - 数据库设计（对应 agent.md 第 8 章数据模型）
+// 数据库：PostgreSQL，ORM：Prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============ 枚举 ============
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum SubscriptionStatus {
+  ACTIVE // 生效中
+  EXPIRED // 已到期（自动降级为免费版）
+  CANCELED // 用户取消（到期前仍可用）
+}
+
+enum BillingCycle {
+  MONTHLY
+  YEARLY
+}
+
+/// 模型分类：绑定套餐额度类型（普通 / 高级）
+enum ModelTier {
+  NORMAL
+  ADVANCED
+}
+
+/// Model Adapter 内置 Provider 类型
+enum ProviderType {
+  OPENAI_COMPATIBLE
+  ANTHROPIC
+  CUSTOM_TEMPLATE
+}
+
+/// 房间成员 / 消息发送方类型
+enum MemberType {
+  USER // 房主本人
+  PLATFORM_AI // 平台预设模型
+  PRIVATE_AI // 用户私有模型
+}
+
+// ============ 用户与套餐 ============
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  nickname     String?
+  role         UserRole @default(USER)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  quota         Quota?
+  subscriptions Subscription[]
+  privateModels PrivateModel[]
+  chatRooms     ChatRoom[]
+  usageLogs     UsageLog[]
+
+  @@map("users")
+}
+
+/// 会员套餐定义（固定 3 档：free / standard / pro，后台可编辑价格与额度）
+model Plan {
+  id   String @id @default(cuid())
+  code String @unique // free | standard | pro
+  name String // 免费版 | 标准版 | 专业版
+
+  // 价格以「美分」存储，避免浮点误差。yearly 为年付时折后的「每月」价格
+  monthlyPriceCents Int @map("monthly_price_cents")
+  yearlyPriceCents  Int @map("yearly_price_cents")
+  yearlyDiscountPct Int @default(0) @map("yearly_discount_pct") // 展示用：立减百分比
+
+  normalQuota   Int @map("normal_quota") // 每月普通预设模型调用次数
+  advancedQuota Int @map("advanced_quota") // 每月高级预设模型调用次数
+
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  subscriptions Subscription[]
+
+  @@map("plans")
+}
+
+/// 用户订阅记录（1:N，当前生效套餐取 status=ACTIVE 且未过期的最新一条）
+model Subscription {
+  id           String             @id @default(cuid())
+  userId       String             @map("user_id")
+  planId       String             @map("plan_id")
+  status       SubscriptionStatus @default(ACTIVE)
+  billingCycle BillingCycle       @default(MONTHLY) @map("billing_cycle")
+  startedAt    DateTime           @default(now()) @map("started_at")
+  expiresAt    DateTime           @map("expires_at")
+
+  // Stripe 关联（MOCK_PAYMENT 模式下为空）
+  stripeCustomerId     String? @map("stripe_customer_id")
+  stripeSubscriptionId String? @map("stripe_subscription_id")
+  stripeSessionId      String? @unique @map("stripe_session_id") // Webhook 幂等
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan Plan @relation(fields: [planId], references: [id])
+
+  @@index([userId, status])
+  @@index([expiresAt]) // 到期降级扫描
+  @@map("subscriptions")
+}
+
+/// 当月剩余额度（User 1:1，自然月 1 号 0 点 cron 重置）
+model Quota {
+  userId            String   @id @map("user_id")
+  normalRemaining   Int      @default(0) @map("normal_remaining")
+  advancedRemaining Int      @default(0) @map("advanced_remaining")
+  resetAt           DateTime @map("reset_at") // 下次重置时间
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("quotas")
+}
+
+// ============ 模型管理 ============
+
+/// 平台预设模型（管理员后台配置，API Key 由平台托管）
+model PlatformModel {
+  id          String       @id @default(cuid())
+  displayName String       @map("display_name") // 前端显示名，如 GPT-5.5
+  modelKey    String       @unique @map("model_key") // 模型唯一标识，后端路由用
+  provider    ProviderType
+  tier        ModelTier    @default(NORMAL)
+
+  apiBaseUrl      String  @map("api_base_url")
+  headersTemplate Json?   @map("headers_template") // custom-template 请求头模板
+  bodyTemplate    Json?   @map("body_template") // custom-template 请求体模板
+  encryptedApiKey String  @map("encrypted_api_key") // AES-256-GCM 密文，前端不可见
+  iconUrl         String? @map("icon_url")
+
+  sortWeight Int     @default(0) @map("sort_weight")
+  enabled    Boolean @default(true)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  usageLogs UsageLog[]
+
+  @@index([enabled, sortWeight])
+  @@map("platform_models")
+}
+
+/// 用户私有模型（用户自填 Key，调用免费，仅本人可见）
+model PrivateModel {
+  id              String  @id @default(cuid())
+  userId          String  @map("user_id")
+  nickname        String // 自定义昵称（房间内 @ 用展示名）
+  baseUrl         String  @map("base_url")
+  encryptedApiKey String  @map("encrypted_api_key") // AES-256-GCM 密文，API 仅返回脱敏
+  modelId         String  @map("model_id") // 上游模型 ID，如 gpt-4o-mini
+  enabled         Boolean @default(true)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("private_models")
+}
+
+// ============ 聊天室 ============
+
+model ChatRoom {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id") // 房主
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user     User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  members  RoomMember[]
+  messages Message[]
+
+  @@index([userId])
+  @@map("chat_rooms")
+}
+
+/// 房间成员：本人 + 平台 AI + 私有 AI（每房间最多 10 个 AI，业务层校验）
+model RoomMember {
+  id         String     @id @default(cuid())
+  roomId     String     @map("room_id")
+  memberType MemberType @map("member_type")
+  memberId   String     @map("member_id") // user.id / platform_model.id / private_model.id
+  /// @ 匹配用展示名快照（大小写不敏感匹配在业务层处理）
+  displayName String    @map("display_name")
+  createdAt  DateTime   @default(now()) @map("created_at")
+
+  room ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  // 同一成员不可重复加入；同一房间禁止重名展示名（@ 精确匹配需要）
+  @@unique([roomId, memberType, memberId])
+  @@unique([roomId, displayName])
+  @@map("room_members")
+}
+
+/// 聊天消息（每房间保留最近 500 条，超出由业务层删除最旧）
+model Message {
+  id         String     @id @default(cuid())
+  roomId     String     @map("room_id")
+  senderType MemberType @map("sender_type")
+  senderId   String     @map("sender_id")
+  /// 气泡左侧标注用快照：【我】/【GPT-5.5】，AI 改名/移除后历史不受影响
+  senderName String     @map("sender_name")
+  content    String
+  createdAt  DateTime   @default(now()) @map("created_at")
+
+  room ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, createdAt]) // 上下文取最近 20 条 / 500 条清理
+  @@map("messages")
+}
+
+// ============ 调用与扣费日志 ============
+
+/// 调用日志（扣费状态机载体：先建 deducted=false，stream 成功后置 true）
+model UsageLog {
+  id        String @id @default(cuid())
+  userId    String @map("user_id")
+  /// 幂等键：同一 request_id 只扣一次
+  requestId String @unique @map("request_id")
+
+  modelType       MemberType @map("model_type") // PLATFORM_AI / PRIVATE_AI
+  platformModelId String?    @map("platform_model_id") // 平台模型 FK，私有模型调用为空
+  modelName       String     @map("model_name") // 展示名快照
+  tier            ModelTier? // 扣减的额度类型，私有模型为空
+
+  success  Boolean @default(false) // 调用是否成功结束
+  deducted Boolean @default(false) // 是否已扣减额度（私有模型恒为 false）
+  errorMsg String? @map("error_msg")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platformModel PlatformModel? @relation(fields: [platformModelId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt]) // 后台日志查询
+  @@index([platformModelId, createdAt]) // 按模型统计
+  @@map("usage_logs")
+}
