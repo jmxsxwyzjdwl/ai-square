@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import { AdminApi } from '@/lib/api';
+import { confirm } from '@/lib/feedback';
 import type { AdminPlatformModel, AdminUser, Plan, UsageLog } from '@/lib/types';
 
 const EMPTY_MODEL_FORM = {
@@ -135,7 +136,15 @@ export default function AdminPage() {
                         <button
                           className="text-red-600"
                           onClick={async () => {
-                            if (!window.confirm('确认删除该平台模型？')) return;
+                            if (
+                              !(await confirm({
+                                title: '删除模型',
+                                content: '确认删除该平台模型？',
+                                okText: '删除',
+                                danger: true,
+                              }))
+                            )
+                              return;
                             if (editingModel?.id === model.id) setEditingModel(null);
                             await AdminApi.deleteModel(model.id);
                             setNotice('模型已删除');

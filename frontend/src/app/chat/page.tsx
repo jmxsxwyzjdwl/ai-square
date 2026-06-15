@@ -1,28 +1,40 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import AppShell from '@/components/AppShell';
+import CreateGroupWizard from '@/components/CreateGroupWizard';
+import { ChatMessageBubble } from '@/components/StreamingMessageBubble';
 import MentionComposer, { composeMessage } from '@/components/MentionComposer';
+import RoomSettingsModal from '@/components/RoomSettingsModal';
+import { useWorkspace } from '@/components/WorkspaceProvider';
+import { CatalogApi, AiRoleApi, RoomApi, postChatStream } from '@/lib/api';
 import {
-  CatalogApi,
-  PrivateModelApi,
-  RoomApi,
-  postChatStream,
-} from '@/lib/api';
+  clearStreamingFlags,
+  finalizeStreamMessage,
+  patchStreamMessage,
+  streamMessageId,
+  upsertChatMessage,
+} from '@/lib/chatStream';
+import { confirm } from '@/lib/feedback';
+import {
+  getExpertWorkflowTemplate,
+  getProductGroupType,
+  getSpeechModeLabel,
+  speechModeFromApi,
+} from '@/lib/group-product';
 import type {
   ChatMessage,
   PlatformModelPublic,
-  PrivateModel,
-  Room,
+  AiRole,
   RoomDetail,
   RoomMember,
-  StreamingBubble,
 } from '@/lib/types';
 
 const ALL_AI = '全部AI';
-
-/** @名称 的合法结束边界：行尾、空白或常见中英文标点（兼容「@GPT，你好」写法） */
 const MENTION_BOUNDARY = `(?=$|[\\s,，。！？!?、：:;；()（）\\[\\]【】"'])`;
+const STREAM_FLUSH_INTERVAL_MS = 33;
+const STREAM_CHARS_PER_TICK = 24;
 
 function parseMentions(content: string, members: RoomMember[]) {
   const names = members.filter((m) => m.memberType !== 'USER').map((m) => m.displayName);
@@ -40,21 +52,62 @@ function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function speechModeHint(mode: RoomDetail['speechMode']) {
+  const ui = speechModeFromApi(mode);
+  if (ui === 'all') return '全员圆桌：直接发送将并行触发所有 AI 各自回答；也可 @ 指定成员。';
+  if (ui === 'round_robin') return '轮流发言：直接发送将按顺序接力回复，前一位答完后下一位继续；也可 @ 指定成员。';
+  return '智能点名：直接发送将自动选择最相关角色；也可 @ 指定成员。';
+}
+
+function buildQueuedAiMessage(
+  roomId: string,
+  memberId: string,
+  name: string,
+  memberType: ChatMessage['senderType'],
+): ChatMessage {
+  return {
+    id: streamMessageId(memberId),
+    roomId,
+    senderType: memberType,
+    senderId: memberId,
+    senderName: name,
+    content: '',
+    createdAt: new Date().toISOString(),
+    isQueued: true,
+  };
+}
+
 export default function ChatPage() {
-  const [rooms, setRooms] = useState<Room[]>([]);
-  const [activeRoomId, setActiveRoomId] = useState('');
+  return (
+    <Suspense fallback={<div className="flex min-h-screen items-center justify-center text-slate-500">加载中...</div>}>
+      <ChatRoomPage />
+    </Suspense>
+  );
+}
+
+function ChatRoomPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { rooms, refreshRooms } = useWorkspace();
+  const roomId = searchParams.get('room') ?? '';
+
   const [detail, setDetail] = useState<RoomDetail | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [streaming, setStreaming] = useState<Record<string, StreamingBubble>>({});
   const [platformModels, setPlatformModels] = useState<PlatformModelPublic[]>([]);
-  const [privateModels, setPrivateModels] = useState<PrivateModel[]>([]);
+  const [aiRoles, setAiRoles] = useState<AiRole[]>([]);
   const [input, setInput] = useState('');
   const [mentionTags, setMentionTags] = useState<string[]>([]);
   const [notice, setNotice] = useState('');
   const [sending, setSending] = useState(false);
   const [showMention, setShowMention] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const pendingUserMsgRef = useRef<string | null>(null);
+  const sendingRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const streamBufferRef = useRef<Record<string, { content: string; thinking: string; name?: string }>>({});
+  const streamFlushTimerRef = useRef<number | null>(null);
 
   const aiMembers = useMemo(
     () => (detail?.members ?? []).filter((m) => m.memberType !== 'USER'),
@@ -62,75 +115,93 @@ export default function ChatPage() {
   );
 
   useEffect(() => {
-    bootstrap().catch((err) => setNotice((err as Error).message));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    void CatalogApi.platformModels().then(setPlatformModels);
+    void AiRoleApi.list().then(setAiRoles);
   }, []);
 
   useEffect(() => {
-    if (!activeRoomId) return;
-    resetComposer();
-    void loadRoom(activeRoomId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeRoomId]);
+    sendingRef.current = sending;
+  }, [sending]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, streaming]);
-
-  async function bootstrap() {
-    const [roomList, platform, privates] = await Promise.all([
-      RoomApi.list(),
-      CatalogApi.platformModels(),
-      PrivateModelApi.list(),
-    ]);
-    setRooms(roomList);
-    setPlatformModels(platform);
-    setPrivateModels(privates);
-    if (roomList[0]) {
-      setActiveRoomId(roomList[0].id);
-    } else {
-      const created = await RoomApi.create('我的第一个聊天室');
-      setRooms([created]);
-      setActiveRoomId(created.id);
+    if (rooms.length === 0) return;
+    if (sendingRef.current) return;
+    const targetId = roomId && rooms.some((r) => r.id === roomId) ? roomId : rooms[0].id;
+    if (targetId !== roomId) {
+      router.replace(`/chat?room=${targetId}`);
+      return;
     }
-  }
+    resetComposer();
+    void loadRoom(targetId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomId, rooms]);
 
-  async function loadRoom(roomId: string, keepTransientBubbles = false) {
-    const [roomDetail, history] = await Promise.all([RoomApi.detail(roomId), RoomApi.messages(roomId)]);
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: sending ? 'auto' : 'smooth' });
+  }, [messages, sending]);
+
+  useEffect(() => {
+    return () => {
+      if (streamFlushTimerRef.current !== null) {
+        window.clearTimeout(streamFlushTimerRef.current);
+      }
+      streamFlushTimerRef.current = null;
+      streamBufferRef.current = {};
+    };
+  }, []);
+
+  async function loadRoom(id: string) {
+    if (sendingRef.current) return;
+    const [roomDetail, history] = await Promise.all([RoomApi.detail(id), RoomApi.messages(id)]);
+    if (sendingRef.current) return;
     setDetail(roomDetail);
-    setMessages(history);
-    if (keepTransientBubbles) {
-      // 发送结束后保留报错 / 已取消的气泡，避免错误提示一闪而过
-      setStreaming((prev) =>
-        Object.fromEntries(Object.entries(prev).filter(([, b]) => b.status !== 'streaming')),
-      );
-    } else {
-      setStreaming({});
-    }
+    setMessages(history.filter((m) => !m.id.startsWith('stream-')));
   }
 
-  async function createRoom() {
-    const name = window.prompt('输入聊天室名称', `聊天室 ${rooms.length + 1}`);
-    if (!name) return;
-    const room = await RoomApi.create(name);
-    setRooms((prev) => [room, ...prev]);
-    setActiveRoomId(room.id);
-  }
-
-  async function addMember(memberType: 'PLATFORM_AI' | 'PRIVATE_AI', memberId: string) {
-    if (!activeRoomId || !memberId) return;
+  async function addMember(memberType: 'PLATFORM_AI' | 'AI_ROLE', memberId: string) {
+    if (!roomId || !memberId) return;
     try {
-      await RoomApi.addMember(activeRoomId, memberType, memberId);
-      await loadRoom(activeRoomId);
+      await RoomApi.addMember(roomId, memberType, memberId);
+      await loadRoom(roomId);
     } catch (err) {
       setNotice((err as Error).message);
     }
   }
 
   async function removeMember(memberId: string) {
-    if (!activeRoomId) return;
-    await RoomApi.removeMember(activeRoomId, memberId);
-    await loadRoom(activeRoomId);
+    if (!roomId) return;
+    await RoomApi.removeMember(roomId, memberId);
+    await loadRoom(roomId);
+  }
+
+  async function clearMessages() {
+    if (!roomId || sending) return;
+    if (
+      !(await confirm({
+        title: '清空聊天记录',
+        content: '确认清空当前聊天室的全部聊天记录？此操作不可恢复。',
+        okText: '清空',
+        danger: true,
+      }))
+    )
+      return;
+    try {
+      await RoomApi.clearMessages(roomId);
+      setMessages([]);
+      setNotice('聊天记录已清空');
+    } catch (err) {
+      setNotice((err as Error).message);
+    }
+  }
+
+  async function deleteMessage(messageId: string) {
+    if (!roomId || sending) return;
+    try {
+      await RoomApi.deleteMessage(roomId, messageId);
+      setMessages((prev) => prev.filter((msg) => msg.id !== messageId));
+    } catch (err) {
+      setNotice((err as Error).message);
+    }
   }
 
   function resetComposer() {
@@ -144,65 +215,213 @@ export default function ChatPage() {
     if (!detail || sending) return;
     setNotice('');
 
-    const content = composeMessage(mentionTags, input);
+    const content = composeMessage(mentionTags, input).trim();
+    if (!content) return;
+
     const parsed = parseMentions(content, detail.members);
-    if (!parsed.mentionAll && parsed.mentions.length === 0) {
-      setNotice('请 @ 至少一个 AI');
-      return;
-    }
+    const hasExplicitMention = parsed.mentionAll || parsed.mentions.length > 0;
+
     if (parsed.mentionAll) {
-      const ok = window.confirm(`将调用 ${aiMembers.length} 个 AI。平台预设模型会按类型各扣 1 次额度，是否继续？`);
+      const ok = await confirm({
+        title: '确认调用',
+        content: `将调用 ${aiMembers.length} 个 AI。平台预设模型会按类型各扣 1 次额度，是否继续？`,
+      });
+      if (!ok) return;
+    } else if (
+      !hasExplicitMention &&
+      detail &&
+      speechModeFromApi(detail.speechMode) === 'round_robin'
+    ) {
+      const ok = await confirm({
+        title: '轮流发言',
+        content: `轮流发言将依次调用 ${aiMembers.length} 个 AI（前一位答完后下一位继续）。平台预设模型会按类型各扣额度，是否继续？`,
+      });
+      if (!ok) return;
+    } else if (
+      !hasExplicitMention &&
+      detail &&
+      speechModeFromApi(detail.speechMode) === 'all'
+    ) {
+      const ok = await confirm({
+        title: '全员圆桌',
+        content: `全员圆桌将并行调用 ${aiMembers.length} 个 AI。平台预设模型会按类型各扣额度，是否继续？`,
+      });
+      if (!ok) return;
+    } else if (hasExplicitMention && speechModeFromApi(detail.speechMode) === 'all' && parsed.mentions.length > 1) {
+      const ok = await confirm({
+        title: '确认调用',
+        content: `将调用 ${parsed.mentions.length} 个 AI，平台预设模型会按类型各扣额度，是否继续？`,
+      });
       if (!ok) return;
     }
 
-    const contentToSend = content.trim();
     resetComposer();
     setSending(true);
-    setStreaming({});
+
+    const pendingId = `pending-${Date.now()}`;
+    pendingUserMsgRef.current = pendingId;
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: pendingId,
+        roomId: detail.id,
+        senderType: 'USER',
+        senderId: 'local',
+        senderName: '我',
+        content,
+        createdAt: new Date().toISOString(),
+      },
+    ]);
 
     const controller = new AbortController();
     abortRef.current = controller;
 
+    const flushBufferedStream = (onlyMemberId?: string) => {
+      const memberIds = onlyMemberId
+        ? [onlyMemberId]
+        : Object.keys(streamBufferRef.current);
+      if (memberIds.length === 0) return;
+
+      let hasRemaining = false;
+      setMessages((prev) => {
+        let next = prev;
+        for (const memberId of memberIds) {
+          const buffered = streamBufferRef.current[memberId];
+          if (!buffered) continue;
+
+          const thinkingPatch = buffered.thinking.slice(0, STREAM_CHARS_PER_TICK);
+          if (thinkingPatch) {
+            buffered.thinking = buffered.thinking.slice(thinkingPatch.length);
+            next = patchStreamMessage(
+              next,
+              memberId,
+              (message) => ({
+                ...message,
+                isQueued: false,
+                isStreaming: true,
+                thinking: `${message.thinking ?? ''}${thinkingPatch}`,
+              }),
+              buildQueuedAiMessage(
+                detail.id,
+                memberId,
+                buffered.name ?? memberId,
+                detail.members.find((m) => m.id === memberId)?.memberType ?? 'PLATFORM_AI',
+              ),
+            );
+          }
+
+          const contentPatch = buffered.content.slice(0, STREAM_CHARS_PER_TICK);
+          if (contentPatch) {
+            buffered.content = buffered.content.slice(contentPatch.length);
+            next = patchStreamMessage(
+              next,
+              memberId,
+              (message) => ({
+                ...message,
+                isQueued: false,
+                isStreaming: true,
+                content: message.content + contentPatch,
+              }),
+              buildQueuedAiMessage(
+                detail.id,
+                memberId,
+                buffered.name ?? memberId,
+                detail.members.find((m) => m.id === memberId)?.memberType ?? 'PLATFORM_AI',
+              ),
+            );
+          }
+
+          if (!buffered.content && !buffered.thinking) {
+            delete streamBufferRef.current[memberId];
+          } else {
+            hasRemaining = true;
+          }
+        }
+        return next;
+      });
+
+      if (streamFlushTimerRef.current !== null) {
+        window.clearTimeout(streamFlushTimerRef.current);
+        streamFlushTimerRef.current = null;
+      }
+      if (hasRemaining) {
+        streamFlushTimerRef.current = window.setTimeout(() => {
+          streamFlushTimerRef.current = null;
+          flushBufferedStream();
+        }, STREAM_FLUSH_INTERVAL_MS);
+      }
+    };
+
+    const scheduleFlushBufferedStream = () => {
+      if (streamFlushTimerRef.current !== null) return;
+      streamFlushTimerRef.current = window.setTimeout(() => {
+        streamFlushTimerRef.current = null;
+        flushBufferedStream();
+      }, STREAM_FLUSH_INTERVAL_MS);
+    };
+
     try {
       await postChatStream({
         roomId: detail.id,
-        content: contentToSend,
-        mentions: parsed.mentions,
+        content,
+        mentions: hasExplicitMention ? parsed.mentions : [],
         mentionAll: parsed.mentionAll,
         signal: controller.signal,
         onEvent(event, data) {
           if (event === 'meta') {
-            setMessages((prev) => [...prev, data.userMessage]);
+            setMessages((prev) => {
+              const pendingId = pendingUserMsgRef.current;
+              pendingUserMsgRef.current = null;
+              let next = upsertChatMessage(prev, data.userMessage, pendingId);
+              for (const t of data.targets ?? []) {
+                const streamId = streamMessageId(t.memberId);
+                if (next.some((m) => m.id === streamId)) continue;
+                const memberType =
+                  detail.members.find((m) => m.id === t.memberId)?.memberType ?? 'PLATFORM_AI';
+                next = [...next, buildQueuedAiMessage(detail.id, t.memberId, t.name, memberType)];
+              }
+              return next;
+            });
           }
           if (event === 'ai_start') {
-            setStreaming((prev) => ({
-              ...prev,
-              [data.memberId]: {
-                memberId: data.memberId,
-                name: data.name,
-                text: '',
-                status: 'streaming',
-              },
-            }));
+            setMessages((prev) =>
+              patchStreamMessage(
+                prev,
+                data.memberId,
+                {
+                  isQueued: false,
+                  isStreaming: true,
+                  senderName: data.name,
+                },
+                buildQueuedAiMessage(
+                  detail.id,
+                  data.memberId,
+                  data.name,
+                  detail.members.find((m) => m.id === data.memberId)?.memberType ?? 'PLATFORM_AI',
+                ),
+              ),
+            );
+          }
+          if (event === 'ai_thinking_delta') {
+            const memberId = String(data.memberId);
+            const entry = streamBufferRef.current[memberId] ?? { content: '', thinking: '' };
+            entry.thinking += String(data.text ?? '');
+            if (data.name) entry.name = String(data.name);
+            streamBufferRef.current[memberId] = entry;
+            scheduleFlushBufferedStream();
           }
           if (event === 'ai_delta') {
-            setStreaming((prev) => ({
-              ...prev,
-              [data.memberId]: {
-                ...(prev[data.memberId] ?? {
-                  memberId: data.memberId,
-                  name: data.memberId,
-                  status: 'streaming',
-                  text: '',
-                }),
-                text: `${prev[data.memberId]?.text ?? ''}${data.text}`,
-              },
-            }));
+            const memberId = String(data.memberId);
+            const entry = streamBufferRef.current[memberId] ?? { content: '', thinking: '' };
+            entry.content += String(data.text ?? '');
+            if (data.name) entry.name = String(data.name);
+            streamBufferRef.current[memberId] = entry;
+            scheduleFlushBufferedStream();
           }
           if (event === 'ai_done') {
-            setMessages((prev) => [
-              ...prev,
-              {
+            flushBufferedStream(String(data.memberId));
+            setMessages((prev) =>
+              finalizeStreamMessage(prev, data.memberId, {
                 id: data.messageId,
                 roomId: detail.id,
                 senderType:
@@ -211,86 +430,132 @@ export default function ChatPage() {
                 senderName: data.name,
                 content: data.content,
                 createdAt: new Date().toISOString(),
-              },
-            ]);
-            setStreaming((prev) => {
-              const next = { ...prev };
-              delete next[data.memberId];
-              return next;
-            });
+                isStreaming: false,
+                isQueued: false,
+              }),
+            );
           }
           if (event === 'ai_error') {
-            // 额度不足（403）时引导用户升级套餐
+            flushBufferedStream(String(data.memberId));
             if (typeof data.message === 'string' && data.message.includes('额度')) {
               setNotice(`${data.message}（可前往「个人中心」升级套餐）`);
             }
-            setStreaming((prev) => ({
-              ...prev,
-              [data.memberId]: {
-                memberId: data.memberId,
-                name: data.name,
-                text: prev[data.memberId]?.text ?? '',
-                status: 'error',
+            setMessages((prev) =>
+              patchStreamMessage(prev, data.memberId, (message) => ({
+                ...message,
+                isStreaming: false,
+                isQueued: false,
+                isError: true,
                 errorMsg: data.message,
-              },
-            }));
+              })),
+            );
           }
           if (event === 'ai_cancelled') {
-            setStreaming((prev) => ({
-              ...prev,
-              [data.memberId]: {
-                memberId: data.memberId,
-                name: data.name,
-                text: prev[data.memberId]?.text ?? '',
-                status: 'cancelled',
-              },
-            }));
+            flushBufferedStream(String(data.memberId));
+            setMessages((prev) =>
+              patchStreamMessage(prev, data.memberId, (message) => ({
+                ...message,
+                isStreaming: false,
+                isQueued: false,
+                isCancelled: true,
+              })),
+            );
+          }
+          if (event === 'done') {
+            flushBufferedStream();
+            setMessages((prev) => clearStreamingFlags(prev));
           }
         },
       });
     } catch (err) {
       if ((err as Error).name !== 'AbortError') setNotice((err as Error).message);
+      if (pendingUserMsgRef.current) {
+        setMessages((prev) => prev.filter((m) => m.id !== pendingUserMsgRef.current));
+        pendingUserMsgRef.current = null;
+      }
+      setMessages((prev) =>
+        prev.filter((m) => !(m.id.startsWith('stream-') && (m.isQueued || m.isStreaming))),
+      );
     } finally {
+      flushBufferedStream();
       setSending(false);
       abortRef.current = null;
-      await loadRoom(detail.id, true);
     }
   }
 
-  return (
-    <AppShell>
-      <div className="flex h-screen">
-        <section className="w-72 border-r border-slate-200 bg-slate-50 p-4">
-          <button className="btn-primary w-full" onClick={createRoom}>
-            新建聊天室
-          </button>
-          <div className="mt-4 space-y-2">
-            {rooms.map((room) => (
-              <button
-                key={room.id}
-                className={`w-full rounded-xl px-4 py-3 text-left text-sm ${
-                  activeRoomId === room.id ? 'bg-white font-semibold text-brand-700 shadow-sm' : 'text-slate-600 hover:bg-white'
-                }`}
-                onClick={() => setActiveRoomId(room.id)}
-              >
-                {room.name}
-              </button>
-            ))}
-          </div>
-        </section>
+  const typeMeta = detail ? getProductGroupType(detail.groupType) : null;
+  const workflow = detail ? getExpertWorkflowTemplate(detail.workflowTemplateId) : null;
 
-        <section className="flex min-w-0 flex-1 flex-col">
+  if (rooms.length === 0) {
+    return (
+      <>
+        <AppShell onCreateGroup={() => setWizardOpen(true)}>
+          <div className="flex h-full items-center justify-center bg-gradient-to-b from-white to-slate-50 p-8">
+            <div className="max-w-md text-center">
+              <h2 className="text-xl font-semibold text-slate-900">还没有群聊</h2>
+              <p className="mt-2 text-sm text-slate-500">点击左侧「创建新群聊」，邀请 AI 角色或专家一起协作。</p>
+              <button type="button" className="btn-primary mt-6" onClick={() => setWizardOpen(true)}>
+                创建第一个群聊
+              </button>
+            </div>
+          </div>
+        </AppShell>
+
+        <CreateGroupWizard
+          open={wizardOpen}
+          onClose={() => setWizardOpen(false)}
+          onCreated={async (room) => {
+            await refreshRooms();
+            router.push(`/chat?room=${room.id}`);
+          }}
+        />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <AppShell onCreateGroup={() => setWizardOpen(true)} activeRoomId={roomId}>
+        <div className="flex h-full min-h-0 flex-col">
           <header className="border-b border-slate-200 bg-white p-4">
             <div className="flex items-center justify-between gap-4">
               <div>
-                <h1 className="text-xl font-bold text-slate-900">{detail?.name ?? '聊天室'}</h1>
-                <p className="text-sm text-slate-500">输入 @ 可选择 AI，未 @ 不触发 AI 回复。</p>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-xl font-bold text-slate-900">{detail?.name ?? '群聊'}</h1>
+                  {typeMeta && (
+                    <span className="rounded-md bg-orange-50 px-2 py-0.5 text-xs text-orange-600">
+                      {typeMeta.shortLabel}
+                    </span>
+                  )}
+                  {detail && (
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+                      {getSpeechModeLabel(detail.speechMode)}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-sm text-slate-500">
+                  {detail ? speechModeHint(detail.speechMode) : '加载中...'}
+                  {workflow && ` · 协作：${workflow.label}`}
+                </p>
               </div>
-              {sending && (
-                <button className="btn-secondary" onClick={() => abortRef.current?.abort()}>
-                  停止生成
+              <div className="flex items-center gap-2">
+                <button type="button" className="btn-secondary" onClick={() => setSettingsOpen(true)}>
+                  群聊设置
                 </button>
-              )}
+                {sending ? (
+                  <button className="btn-secondary" onClick={() => abortRef.current?.abort()}>
+                    停止生成
+                  </button>
+                ) : (
+                  <button
+                    className="btn-secondary text-red-600 hover:border-red-200 hover:bg-red-50"
+                    disabled={!messages.length}
+                    onClick={clearMessages}
+                  >
+                    清空聊天记录
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -300,7 +565,7 @@ export default function ChatPage() {
                   key={member.id}
                   className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1 text-sm"
                 >
-                  {member.memberType === 'USER' ? '我' : member.displayName}
+                  {member.memberType === 'USER' ? '我' : member.iconUrl && !member.iconUrl.startsWith('http') ? `${member.iconUrl} ${member.displayName}` : member.displayName}
                   {member.memberType !== 'USER' && (
                     <button className="text-slate-400 hover:text-red-500" onClick={() => removeMember(member.id)}>
                       ×
@@ -315,15 +580,14 @@ export default function ChatPage() {
             <main className="min-h-0 overflow-y-auto p-6">
               <div className="mx-auto max-w-4xl space-y-4">
                 {messages.map((msg) => (
-                  <MessageBubble key={msg.id} name={msg.senderName} content={msg.content} mine={msg.senderType === 'USER'} />
-                ))}
-                {Object.values(streaming).map((bubble) => (
-                  <MessageBubble
-                    key={bubble.memberId}
-                    name={bubble.name}
-                    content={bubble.text || (bubble.status === 'error' ? bubble.errorMsg ?? '调用失败' : '...')}
-                    mine={false}
-                    muted={bubble.status !== 'streaming'}
+                  <ChatMessageBubble
+                    key={msg.id}
+                    message={msg}
+                    onDelete={
+                      sending || msg.isStreaming || msg.isQueued
+                        ? undefined
+                        : () => deleteMessage(msg.id)
+                    }
                   />
                 ))}
                 <div ref={bottomRef} />
@@ -335,7 +599,9 @@ export default function ChatPage() {
               <label className="mt-4 block text-sm text-slate-600">
                 平台预设模型
                 <select className="input mt-2" value="" onChange={(e) => addMember('PLATFORM_AI', e.target.value)}>
-                  <option value="" disabled>选择模型</option>
+                  <option value="" disabled>
+                    选择模型
+                  </option>
                   {platformModels.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.displayName}（{m.tier === 'ADVANCED' ? '高级' : '普通'}）
@@ -344,16 +610,21 @@ export default function ChatPage() {
                 </select>
               </label>
               <label className="mt-4 block text-sm text-slate-600">
-                我的私有模型
-                <select className="input mt-2" value="" onChange={(e) => addMember('PRIVATE_AI', e.target.value)}>
-                  <option value="" disabled>选择私有模型</option>
-                  {privateModels.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.nickname}
+                我的 AI 角色
+                <select className="input mt-2" value="" onChange={(e) => addMember('AI_ROLE', e.target.value)}>
+                  <option value="" disabled>
+                    选择 AI 角色
+                  </option>
+                  {aiRoles.filter((r) => r.enabled).map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.avatar} {r.name}（{r.providerName} · {r.modelId}）
                     </option>
                   ))}
                 </select>
               </label>
+              {aiRoles.length === 0 && (
+                <p className="mt-2 text-xs text-slate-500">请先在「设置 → 模型供应商 / AI 角色」中配置。</p>
+              )}
               {notice && <div className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-700">{notice}</div>}
             </aside>
           </div>
@@ -371,31 +642,31 @@ export default function ChatPage() {
               onSubmit={() => send()}
             />
           </form>
-        </section>
-      </div>
-    </AppShell>
-  );
-}
-
-function MessageBubble({
-  name,
-  content,
-  mine,
-  muted,
-}: {
-  name: string;
-  content: string;
-  mine: boolean;
-  muted?: boolean;
-}) {
-  return (
-    <div className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
-      <div className={`max-w-[78%] rounded-2xl px-4 py-3 ${mine ? 'bg-brand-600 text-white' : 'bg-white text-slate-800 shadow-sm'} ${muted ? 'opacity-75' : ''}`}>
-        <div className={`mb-1 text-xs font-semibold ${mine ? 'text-brand-100' : 'text-slate-500'}`}>
-          {mine ? '我' : name}
         </div>
-        <div className="whitespace-pre-wrap leading-relaxed">{content}</div>
-      </div>
-    </div>
+      </AppShell>
+
+      <CreateGroupWizard
+        open={wizardOpen}
+        onClose={() => setWizardOpen(false)}
+        onCreated={async (room) => {
+          await refreshRooms();
+          router.push(`/chat?room=${room.id}`);
+        }}
+      />
+
+      <RoomSettingsModal
+        open={settingsOpen}
+        room={detail}
+        onClose={() => setSettingsOpen(false)}
+        onUpdated={async () => {
+          await refreshRooms();
+          if (roomId) await loadRoom(roomId);
+        }}
+        onDeleted={async () => {
+          await refreshRooms();
+          router.replace('/chat');
+        }}
+      />
+    </>
   );
 }

@@ -47,15 +47,43 @@ export interface PrivateModel {
   createdAt: string;
 }
 
+export interface ModelProvider {
+  id: string;
+  vendorName: string;
+  apiBaseUrl: string;
+  modelIds: string[];
+  maskedKey: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AiRole {
+  id: string;
+  name: string;
+  avatar: string;
+  description: string;
+  providerId: string;
+  providerName: string;
+  modelId: string;
+  systemPrompt: string;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Room {
   id: string;
   name: string;
+  description: string;
+  groupType: 'ROLE' | 'EXPERT';
+  speechMode: 'SMART' | 'ROUND_ROBIN' | 'ALL';
+  workflowTemplateId: string | null;
   createdAt: string;
   updatedAt: string;
   _count?: { members: number };
 }
 
-export type MemberType = 'USER' | 'PLATFORM_AI' | 'PRIVATE_AI';
+export type MemberType = 'USER' | 'PLATFORM_AI' | 'PRIVATE_AI' | 'AI_ROLE';
 
 export interface RoomMember {
   id: string;
@@ -80,14 +108,24 @@ export interface ChatMessage {
   senderName: string;
   content: string;
   createdAt: string;
+  /** 流式输出中（参考 botgroup AgentChatUI） */
+  isStreaming?: boolean;
+  /** 轮流发言排队中 */
+  isQueued?: boolean;
+  /** 深度思考流式内容 */
+  thinking?: string;
+  isError?: boolean;
+  errorMsg?: string;
+  isCancelled?: boolean;
 }
 
-/** 正在流式输出中的 AI 气泡 */
+/** @deprecated 流式状态已合并进 ChatMessage */
 export interface StreamingBubble {
   memberId: string;
   name: string;
   text: string;
-  status: 'streaming' | 'error' | 'cancelled';
+  thinking: string;
+  status: 'queued' | 'streaming' | 'error' | 'cancelled';
   errorMsg?: string;
 }
 

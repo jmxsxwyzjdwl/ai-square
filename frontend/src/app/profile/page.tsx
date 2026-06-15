@@ -1,14 +1,13 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import AppShell from '@/components/AppShell';
-import { AuthApi, BillingApi, CatalogApi, PrivateModelApi } from '@/lib/api';
-import type { MeInfo, Plan, PrivateModel } from '@/lib/types';
+import { AuthApi, BillingApi, CatalogApi } from '@/lib/api';
+import type { MeInfo, Plan } from '@/lib/types';
 
 export default function ProfilePage() {
   const [me, setMe] = useState<MeInfo | null>(null);
   const [plans, setPlans] = useState<Plan[]>([]);
-  const [models, setModels] = useState<PrivateModel[]>([]);
   const [notice, setNotice] = useState('');
   const [cycle, setCycle] = useState<'MONTHLY' | 'YEARLY'>('YEARLY');
 
@@ -17,14 +16,9 @@ export default function ProfilePage() {
   }, []);
 
   async function reload() {
-    const [profile, planList, privateList] = await Promise.all([
-      AuthApi.me(),
-      CatalogApi.plans(),
-      PrivateModelApi.list(),
-    ]);
+    const [profile, planList] = await Promise.all([AuthApi.me(), CatalogApi.plans()]);
     setMe(profile);
     setPlans(planList);
-    setModels(privateList);
   }
 
   async function subscribe(planCode: 'standard' | 'pro') {
@@ -46,7 +40,7 @@ export default function ProfilePage() {
     <AppShell>
       <main className="mx-auto max-w-6xl p-8">
         <h1 className="text-2xl font-bold text-slate-900">个人中心</h1>
-        <p className="mt-1 text-slate-500">管理订阅套餐与私有模型。私有模型不消耗平台额度。</p>
+        <p className="mt-1 text-slate-500">管理订阅套餐。模型供应商与 AI 角色请在侧边栏「设置」中配置。</p>
 
         <section className="mt-6 grid grid-cols-3 gap-4">
           <div className="card p-5">
@@ -91,54 +85,6 @@ export default function ProfilePage() {
           </div>
           {notice && <div className="mt-4 rounded-xl bg-brand-50 p-3 text-sm text-brand-700">{notice}</div>}
         </section>
-
-        <section className="mt-8 grid grid-cols-[420px_1fr] gap-6">
-          <PrivateModelForm onSaved={reload} />
-          <div className="card p-5">
-            <h2 className="text-xl font-semibold text-slate-900">我的私有模型</h2>
-            <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 text-slate-500">
-                  <tr>
-                    <th className="p-3">昵称</th>
-                    <th className="p-3">模型 ID</th>
-                    <th className="p-3">Key</th>
-                    <th className="p-3">状态</th>
-                    <th className="p-3">操作</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {models.map((model) => (
-                    <tr key={model.id}>
-                      <td className="p-3 font-medium">{model.nickname}</td>
-                      <td className="p-3">{model.modelId}</td>
-                      <td className="p-3">{model.maskedKey}</td>
-                      <td className="p-3">{model.enabled ? '启用' : '停用'}</td>
-                      <td className="p-3">
-                        <button
-                          className="text-red-600"
-                          onClick={async () => {
-                            await PrivateModelApi.remove(model.id);
-                            await reload();
-                          }}
-                        >
-                          删除
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                  {models.length === 0 && (
-                    <tr>
-                      <td className="p-6 text-center text-slate-500" colSpan={5}>
-                        暂无私有模型
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </section>
       </main>
     </AppShell>
   );
@@ -180,51 +126,5 @@ function PlanCard({
         {plan.code === 'free' ? '免费使用' : current ? '已开通' : '立即开通'}
       </button>
     </div>
-  );
-}
-
-function PrivateModelForm({ onSaved }: { onSaved: () => void }) {
-  const [form, setForm] = useState({
-    nickname: '',
-    baseUrl: 'https://api.openai.com',
-    apiKey: '',
-    modelId: 'gpt-4o-mini',
-  });
-  const [error, setError] = useState('');
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setError('');
-    try {
-      await PrivateModelApi.create({ ...form, enabled: true });
-      setForm({ nickname: '', baseUrl: 'https://api.openai.com', apiKey: '', modelId: 'gpt-4o-mini' });
-      onSaved();
-    } catch (err) {
-      setError((err as Error).message);
-    }
-  }
-
-  return (
-    <form onSubmit={submit} className="card p-5">
-      <h2 className="text-xl font-semibold text-slate-900">新增私有模型</h2>
-      <label className="mt-4 block text-sm text-slate-600">
-        昵称（房间 @ 名称）
-        <input className="input mt-2" value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} />
-      </label>
-      <label className="mt-4 block text-sm text-slate-600">
-        API Base
-        <input className="input mt-2" value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} />
-      </label>
-      <label className="mt-4 block text-sm text-slate-600">
-        API Key
-        <input className="input mt-2" type="password" value={form.apiKey} onChange={(e) => setForm({ ...form, apiKey: e.target.value })} />
-      </label>
-      <label className="mt-4 block text-sm text-slate-600">
-        模型 ID
-        <input className="input mt-2" value={form.modelId} onChange={(e) => setForm({ ...form, modelId: e.target.value })} />
-      </label>
-      {error && <div className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-600">{error}</div>}
-      <button className="btn-primary mt-5 w-full">保存私有模型</button>
-    </form>
   );
 }

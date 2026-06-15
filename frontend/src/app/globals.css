@@ -12,6 +12,29 @@ body {
   color: #172033;
 }
 
+@keyframes feedback-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 打字机光标（参考 botgroup.chat-desktop typing-indicator） */
+.typing-indicator {
+  display: inline-block;
+  animation: typing-blink 1s step-end infinite;
+}
+
+@keyframes typing-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
 button,
 input,
 textarea,

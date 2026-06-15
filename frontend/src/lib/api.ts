@@ -7,6 +7,8 @@ import type {
   Plan,
   PlatformModelPublic,
   PrivateModel,
+  ModelProvider,
+  AiRole,
   Room,
   RoomDetail,
   UsageLog,
@@ -124,18 +126,77 @@ export const PrivateModelApi = {
   remove: (id: string) => api<{ ok: true }>(`/api/private-models/${id}`, { method: 'DELETE' }),
 };
 
+export const ModelProviderApi = {
+  list: () => api<ModelProvider[]>('/api/model-providers'),
+  create: (body: {
+    vendorName: string;
+    apiBaseUrl: string;
+    apiKey: string;
+    modelIds: string[];
+  }) => api<ModelProvider>('/api/model-providers', { method: 'POST', body: JSON.stringify(body) }),
+  update: (id: string, body: Partial<{
+    vendorName: string;
+    apiBaseUrl: string;
+    apiKey: string;
+    modelIds: string[];
+  }>) => api<ModelProvider>(`/api/model-providers/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  remove: (id: string) => api<{ ok: true }>(`/api/model-providers/${id}`, { method: 'DELETE' }),
+};
+
+export const AiRoleApi = {
+  list: () => api<AiRole[]>('/api/ai-roles'),
+  create: (body: {
+    name: string;
+    avatar?: string;
+    description?: string;
+    providerId: string;
+    modelId: string;
+    systemPrompt?: string;
+    enabled?: boolean;
+  }) => api<AiRole>('/api/ai-roles', { method: 'POST', body: JSON.stringify(body) }),
+  update: (id: string, body: Partial<{
+    name: string;
+    avatar: string;
+    description: string;
+    providerId: string;
+    modelId: string;
+    systemPrompt: string;
+    enabled: boolean;
+  }>) => api<AiRole>(`/api/ai-roles/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  remove: (id: string) => api<{ ok: true }>(`/api/ai-roles/${id}`, { method: 'DELETE' }),
+};
+
 export const RoomApi = {
   list: () => api<Room[]>('/api/rooms'),
-  create: (name: string) => api<Room>('/api/rooms', { method: 'POST', body: JSON.stringify({ name }) }),
+  create: (body: {
+    name: string;
+    description?: string;
+    groupType?: 'ROLE' | 'EXPERT';
+    speechMode?: 'SMART' | 'ROUND_ROBIN' | 'ALL';
+    workflowTemplateId?: string;
+    members?: { memberType: 'PLATFORM_AI' | 'PRIVATE_AI' | 'AI_ROLE'; memberId: string }[];
+  }) => api<Room>('/api/rooms', { method: 'POST', body: JSON.stringify(body) }),
   detail: (id: string) => api<RoomDetail>(`/api/rooms/${id}`),
+  update: (
+    id: string,
+    body: Partial<{
+      name: string;
+      description: string;
+      speechMode: 'SMART' | 'ROUND_ROBIN' | 'ALL';
+      workflowTemplateId: string;
+    }>,
+  ) => api<Room>(`/api/rooms/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   rename: (id: string, name: string) =>
     api<Room>(`/api/rooms/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
   remove: (id: string) => api<{ ok: true }>(`/api/rooms/${id}`, { method: 'DELETE' }),
-  addMember: (id: string, memberType: 'PLATFORM_AI' | 'PRIVATE_AI', memberId: string) =>
+  addMember: (id: string, memberType: 'PLATFORM_AI' | 'PRIVATE_AI' | 'AI_ROLE', memberId: string) =>
     api(`/api/rooms/${id}/members`, { method: 'POST', body: JSON.stringify({ memberType, memberId }) }),
   removeMember: (roomId: string, memberRecordId: string) =>
     api<{ ok: true }>(`/api/rooms/${roomId}/members/${memberRecordId}`, { method: 'DELETE' }),
   messages: (id: string) => api<ChatMessage[]>(`/api/rooms/${id}/messages?limit=500`),
+  clearMessages: (id: string) => api<{ ok: true; deleted: number }>(`/api/rooms/${id}/messages`, { method: 'DELETE' }),
+  deleteMessage: (roomId: string, messageId: string) =>
+    api<{ ok: true }>(`/api/rooms/${roomId}/messages/${messageId}`, { method: 'DELETE' }),
 };
 
 export const BillingApi = {
@@ -160,6 +221,19 @@ export const AdminApi = {
   usageLogs: () => api<Paged<UsageLog>>('/api/admin/usage-logs?pageSize=100'),
 };
 
+/**
+ * SSE 聊天应直连后端：Next.js rewrite / fetch 代理会缓冲整段流，导致长时间无 UI 更新。
+ * 开发环境默认直连 localhost:3001；生产可通过 NEXT_PUBLIC_BACKEND_URL 配置。
+ */
+export function chatStreamUrl(roomId: string): string {
+  const configured = process.env.NEXT_PUBLIC_BACKEND_URL?.replace(/\/$/, '');
+  if (configured) return `${configured}/api/rooms/${roomId}/chat`;
+  if (typeof window !== 'undefined' && window.location.hostname === 'localhost') {
+    return `http://localhost:3001/api/rooms/${roomId}/chat`;
+  }
+  return `/api/rooms/${roomId}/chat`;
+}
+
 export async function postChatStream(params: {
   roomId: string;
   content: string;
@@ -168,8 +242,9 @@ export async function postChatStream(params: {
   signal: AbortSignal;
   onEvent: (event: string, data: any) => void;
 }) {
+  const url = chatStreamUrl(params.roomId);
   const doFetch = () =>
-    fetch(`/api/rooms/${params.roomId}/chat`, {
+    fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -198,6 +273,18 @@ export async function postChatStream(params: {
   const decoder = new TextDecoder();
   let buffer = '';
 
+  const dispatchFrame = (frame: string) => {
+    let event = 'message';
+    const dataLines: string[] = [];
+    for (const line of frame.split('\n')) {
+      if (line.startsWith('event:')) event = line.slice(6).trim();
+      else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+    }
+    if (dataLines.length === 0) return;
+    params.onEvent(event, JSON.parse(dataLines.join('\n')));
+  };
+
+  // 参考 botgroup ChatUI：按 chunk 增量解析，尽快触发 onEvent
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -207,9 +294,8 @@ export async function postChatStream(params: {
     while ((splitAt = buffer.indexOf('\n\n')) >= 0) {
       const frame = buffer.slice(0, splitAt);
       buffer = buffer.slice(splitAt + 2);
-      const event = frame.match(/^event:\s*(.+)$/m)?.[1]?.trim() ?? 'message';
-      const dataRaw = frame.match(/^data:\s*(.+)$/m)?.[1]?.trim() ?? '{}';
-      params.onEvent(event, JSON.parse(dataRaw));
+      if (frame.trim()) dispatchFrame(frame);
     }
   }
+  if (buffer.trim()) dispatchFrame(buffer);
 }
