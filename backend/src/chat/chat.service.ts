@@ -1,7 +1,8 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { MemberType, ModelTier, RoomMember } from '@prisma/client';
+import { ChatRoom, MemberType, ModelTier, RoomMember, SpeechMode } from '@prisma/client';
 import { AiStreamService } from '../adapters/ai-stream.service';
 import { AdapterConfig } from '../adapters/adapter.types';
+import { getExpertWorkflowTemplate } from '../config/group-product';
 import { decryptSecret } from '../common/crypto.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { QuotaService } from '../quota/quota.service';
@@ -16,6 +17,8 @@ const MAX_PARALLEL_STREAMS = 3;
 const PLATFORM_MODEL_RATE = { limit: 60, windowSec: 60 };
 /** 私有模型代理限流：单用户 30 req/min */
 const PRIVATE_PROXY_RATE = { limit: 30, windowSec: 60 };
+/** 后端 SSE 最大片段长度，避免单次回传过大导致前端渲染卡顿 */
+const SSE_CHUNK_SIZE = 24;
 
 export type SseEmit = (event: string, data: unknown) => void;
 
@@ -48,16 +51,25 @@ export class ChatService {
     emit: SseEmit,
     clientAbort: AbortSignal,
   ): Promise<void> {
-    await this.rooms.ensureOwned(userId, roomId);
+    const room = await this.rooms.ensureOwned(userId, roomId);
 
-    const members = await this.prisma.roomMember.findMany({ where: { roomId } });
+    const members = await this.prisma.roomMember.findMany({
+      where: { roomId },
+      orderBy: { createdAt: 'asc' },
+    });
     const aiMembers = members.filter((m) => m.memberType !== MemberType.USER);
     const me = members.find((m) => m.memberType === MemberType.USER);
 
-    const targets = this.resolveTargets(dto, aiMembers);
-    if (targets.length === 0) {
-      throw new BadRequestException('请 @ 至少一个 AI');
+    if (aiMembers.length === 0) {
+      throw new BadRequestException('请先为群聊添加至少一个 AI 成员');
     }
+
+    const targets = await this.resolveTargets(room, dto, aiMembers);
+    if (targets.length === 0) {
+      throw new BadRequestException('未能确定回复的 AI，请 @ 指定或调整发言方式');
+    }
+
+    const coordinatorPrompt = getExpertWorkflowTemplate(room.workflowTemplateId)?.coordinatorPrompt;
 
     // 链式对话：消息正文中被「提及但未 @」的其他 AI，取其上一条回复注入 system prompt
     const referenced = await this.resolveReferencedReplies(
@@ -84,26 +96,109 @@ export class ChatService {
       })),
     });
 
-    // 并行调度（上限 3 路），互不阻塞、互不覆盖
-    await this.runWithConcurrency(
-      targets.map((t) => () => this.invokeAi(userId, roomId, t, referenced, emit, clientAbort)),
-      MAX_PARALLEL_STREAMS,
-    );
+    const sequential =
+      room.speechMode === SpeechMode.ROUND_ROBIN && !dto.mentionAll;
+
+    if (sequential) {
+      // 轮流发言：按顺序接力，前一位回复入库后再传给下一位
+      const priorInTurn: { aiName: string; content: string }[] = [];
+      for (const target of targets) {
+        if (clientAbort.aborted) break;
+        const reply = await this.invokeAi(
+          userId,
+          roomId,
+          target,
+          referenced,
+          coordinatorPrompt,
+          emit,
+          clientAbort,
+          priorInTurn,
+        );
+        if (reply) priorInTurn.push({ aiName: target.member.displayName, content: reply });
+      }
+    } else {
+      // 全员圆桌 / 显式 @全部AI：并行调度（上限 3 路）
+      await this.runWithConcurrency(
+        targets.map((t) =>
+          () => this.invokeAi(userId, roomId, t, referenced, coordinatorPrompt, emit, clientAbort, []),
+        ),
+        MAX_PARALLEL_STREAMS,
+      );
+    }
 
     emit('done', { ok: true });
   }
 
-  /** @ 目标解析：@全部AI > 显式 mentions（大小写不敏感精确匹配展示名） */
-  private resolveTargets(dto: SendChatDto, aiMembers: RoomMember[]): AiTarget[] {
+  /**
+   * 目标解析优先级：
+   * 1. 显式 @全部AI / @指定成员
+   * 2. 房间发言方式（智能点名 / 轮流 / 全员圆桌）
+   */
+  private async resolveTargets(
+    room: ChatRoom,
+    dto: SendChatDto,
+    aiMembers: RoomMember[],
+  ): Promise<AiTarget[]> {
+    const explicit = this.resolveExplicitMentions(dto, aiMembers);
+    if (explicit.length > 0) return explicit;
+
+    const enabled = aiMembers.filter((m) => m.memberType !== MemberType.USER);
+    if (enabled.length === 0) return [];
+
+    switch (room.speechMode) {
+      case SpeechMode.ALL:
+        return enabled.map((member) => ({ member }));
+      case SpeechMode.ROUND_ROBIN:
+        return this.resolveRoundRobinTargets(room.id, enabled);
+      case SpeechMode.SMART:
+      default:
+        return this.resolveSmartTargets(dto.content, enabled, room);
+    }
+  }
+
+  /** 轮流发言：全员按固定顺序接力，起始成员每轮轮转 */
+  private async resolveRoundRobinTargets(
+    roomId: string,
+    aiMembers: RoomMember[],
+  ): Promise<AiTarget[]> {
+    const start = await this.rooms.advanceRoundRobin(roomId, aiMembers.length);
+    const ordered = [
+      ...aiMembers.slice(start),
+      ...aiMembers.slice(0, start),
+    ];
+    return ordered.map((member) => ({ member }));
+  }
+
+  /** 显式 @ 解析：@全部AI > 显式 mentions */
+  private resolveExplicitMentions(dto: SendChatDto, aiMembers: RoomMember[]): AiTarget[] {
     if (dto.mentionAll || dto.mentions?.some((m) => m.trim() === MENTION_ALL_KEYWORD)) {
       return aiMembers.map((member) => ({ member }));
     }
     const wanted = new Set(
       (dto.mentions ?? []).map((m) => m.trim().toLowerCase()).filter(Boolean),
     );
+    if (wanted.size === 0) return [];
     return aiMembers
       .filter((m) => wanted.has(m.displayName.trim().toLowerCase()))
       .map((member) => ({ member }));
+  }
+
+  /**
+   * 智能点名：优先匹配消息中出现的成员名；若无匹配则轮转选 1 人。
+   * 参考 BotGroup tag 调度，在 Web 版简化为名称匹配 + 轮转兜底。
+   */
+  private async resolveSmartTargets(
+    content: string,
+    aiMembers: RoomMember[],
+    room: ChatRoom,
+  ): Promise<AiTarget[]> {
+    const lower = content.toLowerCase();
+    const matched = aiMembers.filter((m) => lower.includes(m.displayName.toLowerCase()));
+    if (matched.length > 0) {
+      return matched.slice(0, 3).map((member) => ({ member }));
+    }
+    const index = await this.rooms.advanceRoundRobin(room.id, aiMembers.length);
+    return [{ member: aiMembers[index] }];
   }
 
   /** 链式对话上下文：正文包含其他 AI 名称（非本次 @ 目标）时，注入其最近一条回复 */
@@ -126,19 +221,24 @@ export class ChatService {
     return referenced;
   }
 
-  /** 调用单个 AI：限流 → 额度校验 → 日志 → 流式 → 结算 */
+  /** 调用单个 AI：限流 → 额度校验 → 日志 → 流式 → 结算；成功时返回全文供轮流发言接力 */
   private async invokeAi(
     userId: string,
     roomId: string,
     target: AiTarget,
     referenced: { aiName: string; content: string }[],
+    coordinatorPrompt: string | undefined,
     emit: SseEmit,
     clientAbort: AbortSignal,
-  ): Promise<void> {
+    roundRobinPriorReplies: { aiName: string; content: string }[],
+  ): Promise<string | null> {
     const { member } = target;
     const key = member.id; // 前端按 memberId 区分气泡
 
-    if (clientAbort.aborted) return;
+    if (clientAbort.aborted) return null;
+
+    // 尽早通知前端，避免轮流发言时两位 AI 之间长时间无 UI 反馈
+    emit('ai_start', { memberId: key, name: member.displayName });
 
     let requestId: string | null = null;
     let tier: ModelTier | null = null;
@@ -148,6 +248,9 @@ export class ChatService {
       // ===== 1. 解析模型配置 =====
       let provider: AdapterConfig & { providerType: 'OPENAI_COMPATIBLE' | 'ANTHROPIC' | 'CUSTOM_TEMPLATE' };
       let platformModelId: string | undefined;
+      let roleSystemPrompt: string | undefined;
+      let roleDescription: string | undefined;
+      let usageModelType = member.memberType;
 
       if (member.memberType === MemberType.PLATFORM_AI) {
         const model = await this.prisma.platformModel.findUnique({
@@ -159,11 +262,11 @@ export class ChatService {
             name: member.displayName,
             message: '该模型已不存在，请从房间移除后重新添加',
           });
-          return;
+          return null;
         }
         if (!model.enabled) {
           emit('ai_error', { memberId: key, name: member.displayName, message: '该模型已被平台禁用' });
-          return;
+          return null;
         }
 
         // 全站单模型限流 60 req/min
@@ -174,7 +277,7 @@ export class ChatService {
         );
         if (!allowed) {
           emit('ai_error', { memberId: key, name: member.displayName, message: '该模型当前请求过多，请稍后再试' });
-          return;
+          return null;
         }
 
         // 额度校验 + in-flight 防并发超扣（403 额度不足）
@@ -191,14 +294,21 @@ export class ChatService {
           headersTemplate: (model.headersTemplate as Record<string, string>) ?? null,
           bodyTemplate: (model.bodyTemplate as Record<string, unknown>) ?? null,
         };
-      } else {
-        // 私有模型：仅本人可调用，全程免费
-        const model = await this.prisma.privateModel.findFirst({
-          where: { id: member.memberId, userId },
+      } else if (member.memberType === MemberType.AI_ROLE) {
+        const role = await this.prisma.aiRole.findFirst({
+          where: { id: member.memberId, userId, enabled: true },
+          include: { provider: true },
         });
-        if (!model || !model.enabled) {
-          emit('ai_error', { memberId: key, name: member.displayName, message: '私有模型不存在或已停用' });
-          return;
+        if (!role) {
+          emit('ai_error', { memberId: key, name: member.displayName, message: 'AI 角色不存在或已停用' });
+          return null;
+        }
+        const modelIds = Array.isArray(role.provider.modelIds)
+          ? (role.provider.modelIds as string[])
+          : [];
+        if (!modelIds.includes(role.modelId)) {
+          emit('ai_error', { memberId: key, name: member.displayName, message: '角色绑定的模型已不在供应商配置中' });
+          return null;
         }
         const allowed = await this.redis.slidingWindowAllow(
           `rl:private:${userId}`,
@@ -207,7 +317,34 @@ export class ChatService {
         );
         if (!allowed) {
           emit('ai_error', { memberId: key, name: member.displayName, message: '私有模型调用过于频繁（30 次/分钟）' });
-          return;
+          return null;
+        }
+        roleSystemPrompt = role.systemPrompt || undefined;
+        roleDescription = role.description || undefined;
+        usageModelType = MemberType.PRIVATE_AI;
+        provider = {
+          providerType: 'OPENAI_COMPATIBLE',
+          baseUrl: role.provider.apiBaseUrl,
+          apiKey: decryptSecret(role.provider.encryptedApiKey),
+          modelId: role.modelId,
+        };
+      } else {
+        // 私有模型：仅本人可调用，全程免费
+        const model = await this.prisma.privateModel.findFirst({
+          where: { id: member.memberId, userId },
+        });
+        if (!model || !model.enabled) {
+          emit('ai_error', { memberId: key, name: member.displayName, message: '私有模型不存在或已停用' });
+          return null;
+        }
+        const allowed = await this.redis.slidingWindowAllow(
+          `rl:private:${userId}`,
+          PRIVATE_PROXY_RATE.limit,
+          PRIVATE_PROXY_RATE.windowSec,
+        );
+        if (!allowed) {
+          emit('ai_error', { memberId: key, name: member.displayName, message: '私有模型调用过于频繁（30 次/分钟）' });
+          return null;
         }
         provider = {
           providerType: 'OPENAI_COMPATIBLE',
@@ -220,7 +357,7 @@ export class ChatService {
       // ===== 2. 扣费状态机：请求开始，创建 UsageLog（deducted=false）=====
       requestId = await this.quota.beginUsage({
         userId,
-        modelType: member.memberType,
+        modelType: usageModelType,
         platformModelId,
         modelName: member.displayName,
         tier: tier ?? undefined,
@@ -232,15 +369,28 @@ export class ChatService {
         targetAiName: member.displayName,
         targetMemberId: member.memberId,
         referencedReplies: referenced,
+        roundRobinPriorReplies,
+        extraSystemPrompt: coordinatorPrompt,
+        roleSystemPrompt,
+        roleDescription,
       });
-
-      emit('ai_start', { memberId: key, name: member.displayName });
 
       const fullText = await this.aiStream.stream(
         provider.providerType,
         provider,
         context,
-        { onDelta: (text) => emit('ai_delta', { memberId: key, text }) },
+        { onDelta: (delta) => {
+          const parts = this.chunkForSse(delta.text);
+          if (delta.kind === 'thinking') {
+            for (const part of parts) {
+              emit('ai_thinking_delta', { memberId: key, text: part });
+            }
+          } else {
+            for (const part of parts) {
+              emit('ai_delta', { memberId: key, text: part });
+            }
+          }
+        } },
         clientAbort,
       );
 
@@ -265,6 +415,7 @@ export class ChatService {
           ? { normalRemaining: quota.normalRemaining, advancedRemaining: quota.advancedRemaining }
           : null,
       });
+      return fullText;
     } catch (e) {
       const err = e as Error;
       // 用户主动取消 / 上游报错：不扣费
@@ -280,6 +431,7 @@ export class ChatService {
         this.logger.warn(`AI 调用失败 [${member.displayName}]: ${err.message}`);
         emit('ai_error', { memberId: key, name: member.displayName, message: err.message });
       }
+      return null;
     } finally {
       if (tracked && tier) await this.quota.releaseTrack(userId, tier);
     }
@@ -287,7 +439,7 @@ export class ChatService {
 
   /** 简单并发池：最多 limit 个任务同时执行 */
   private async runWithConcurrency(
-    tasks: (() => Promise<void>)[],
+    tasks: (() => Promise<unknown>)[],
     limit: number,
   ): Promise<void> {
     const queue = [...tasks];
@@ -298,5 +450,15 @@ export class ChatService {
       }
     });
     await Promise.all(workers);
+  }
+
+  /** 将上游较大文本块切成小段，保证前端按段渐进渲染 */
+  private chunkForSse(text: string): string[] {
+    if (!text) return [];
+    const chunks: string[] = [];
+    for (let i = 0; i < text.length; i += SSE_CHUNK_SIZE) {
+      chunks.push(text.slice(i, i + SSE_CHUNK_SIZE));
+    }
+    return chunks;
   }
 }

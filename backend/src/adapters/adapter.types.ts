@@ -20,6 +20,12 @@ export interface BuiltRequest {
   init: RequestInit;
 }
 
+/** 流式增量：正文 or 深度思考过程 */
+export interface StreamDelta {
+  kind: 'content' | 'thinking';
+  text: string;
+}
+
 /**
  * 统一适配器接口：新增模型只需后台配置 provider 类型，无需改后端代码。
  * parseStream / isComplete 入参为单条 SSE `data:` 载荷（已去掉前缀）。
@@ -27,6 +33,6 @@ export interface BuiltRequest {
 export interface ModelAdapter {
   id: string;
   buildRequest(messages: ChatMessage[], config: AdapterConfig): BuiltRequest;
-  parseStream(eventData: string): string | null;
+  parseStream(eventData: string): StreamDelta | null;
   isComplete(eventData: string): boolean;
 }

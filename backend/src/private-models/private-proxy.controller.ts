@@ -88,7 +88,7 @@ export class PrivateProxyController {
           modelId: model.modelId,
         },
         dto.messages as ChatMessage[],
-        { onDelta: (text) => send('delta', { text }) },
+        { onDelta: (delta) => send('delta', delta) },
         abort.signal,
       );
       send('done', { fullText });

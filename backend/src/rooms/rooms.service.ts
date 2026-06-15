@@ -4,9 +4,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ChatRoom, MemberType } from '@prisma/client';
+import { ChatRoom, GroupType, MemberType, SpeechMode } from '@prisma/client';
+import {
+  applySpeechMode,
+  getExpertWorkflowTemplate,
+} from '../config/group-product';
 import { PrismaService } from '../prisma/prisma.service';
-import { AddMemberDto } from './dto/room.dto';
+import { AddMemberDto, CreateRoomDto, UpdateRoomDto } from './dto/room.dto';
 
 /** 每房间 AI 成员上限（MVP 固定） */
 export const MAX_AI_PER_ROOM = 10;
@@ -25,13 +29,31 @@ export class RoomsService {
     });
   }
 
-  async createRoom(userId: string, name: string) {
+  async createRoom(userId: string, dto: CreateRoomDto) {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
-    return this.prisma.chatRoom.create({
+    const groupType = dto.groupType ?? GroupType.ROLE;
+    let speechMode = dto.speechMode ?? SpeechMode.SMART;
+    let workflowTemplateId = dto.workflowTemplateId ?? null;
+
+    if (groupType === GroupType.EXPERT) {
+      const template = getExpertWorkflowTemplate(workflowTemplateId ?? 'expert_consult');
+      if (!template) {
+        throw new BadRequestException('专家群工作流模板不存在');
+      }
+      workflowTemplateId = template.id;
+      if (!dto.speechMode) speechMode = template.defaultSpeechMode;
+    } else {
+      workflowTemplateId = null;
+    }
+
+    const room = await this.prisma.chatRoom.create({
       data: {
         userId,
-        name,
-        // 房主本人自动入座
+        name: dto.name,
+        description: dto.description?.trim() ?? '',
+        groupType,
+        speechMode,
+        workflowTemplateId,
         members: {
           create: {
             memberType: MemberType.USER,
@@ -41,16 +63,47 @@ export class RoomsService {
         },
       },
     });
+
+    if (dto.members?.length) {
+      for (const member of dto.members) {
+        await this.addMember(userId, room.id, member);
+      }
+    }
+
+    return room;
   }
 
+  async updateRoom(userId: string, roomId: string, dto: UpdateRoomDto) {
+    const room = await this.ensureOwned(userId, roomId);
+    if (room.groupType === GroupType.EXPERT && dto.workflowTemplateId) {
+      const template = getExpertWorkflowTemplate(dto.workflowTemplateId);
+      if (!template) throw new BadRequestException('专家群工作流模板不存在');
+    }
+    if (room.groupType === GroupType.ROLE && dto.workflowTemplateId) {
+      throw new BadRequestException('角色群不支持工作流模板');
+    }
+
+    return this.prisma.chatRoom.update({
+      where: { id: roomId },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name } : {}),
+        ...(dto.description !== undefined ? { description: dto.description.trim() } : {}),
+        ...(dto.speechMode !== undefined ? { speechMode: dto.speechMode } : {}),
+        ...(dto.workflowTemplateId !== undefined
+          ? { workflowTemplateId: dto.workflowTemplateId }
+          : {}),
+      },
+    });
+  }
+
+  /** 兼容旧接口：仅重命名 */
   async renameRoom(userId: string, roomId: string, name: string) {
-    await this.ensureOwned(userId, roomId);
-    return this.prisma.chatRoom.update({ where: { id: roomId }, data: { name } });
+    return this.updateRoom(userId, roomId, { name });
   }
 
   async deleteRoom(userId: string, roomId: string) {
     await this.ensureOwned(userId, roomId);
-    await this.prisma.chatRoom.delete({ where: { id: roomId } }); // 级联删成员与消息
+    await this.prisma.chatRoom.delete({ where: { id: roomId } });
     return { ok: true };
   }
 
@@ -62,17 +115,20 @@ export class RoomsService {
       orderBy: { createdAt: 'asc' },
     });
 
-    // 补充 AI 成员的元信息（tier / enabled / 图标）
     const platformIds = members
       .filter((m) => m.memberType === MemberType.PLATFORM_AI)
       .map((m) => m.memberId);
     const privateIds = members
       .filter((m) => m.memberType === MemberType.PRIVATE_AI)
       .map((m) => m.memberId);
+    const roleIds = members
+      .filter((m) => m.memberType === MemberType.AI_ROLE)
+      .map((m) => m.memberId);
 
-    const [platformModels, privateModels] = await Promise.all([
+    const [platformModels, privateModels, aiRoles] = await Promise.all([
       this.prisma.platformModel.findMany({ where: { id: { in: platformIds } } }),
       this.prisma.privateModel.findMany({ where: { id: { in: privateIds } } }),
+      this.prisma.aiRole.findMany({ where: { id: { in: roleIds } } }),
     ]);
 
     const enriched = members.map((m) => {
@@ -88,6 +144,10 @@ export class RoomsService {
       if (m.memberType === MemberType.PRIVATE_AI) {
         const model = privateModels.find((p) => p.id === m.memberId);
         return { ...m, tier: null, enabled: model?.enabled ?? false, iconUrl: null };
+      }
+      if (m.memberType === MemberType.AI_ROLE) {
+        const role = aiRoles.find((r) => r.id === m.memberId);
+        return { ...m, tier: null, enabled: role?.enabled ?? false, iconUrl: role?.avatar ?? null };
       }
       return { ...m, tier: null, enabled: true, iconUrl: null };
     });
@@ -106,8 +166,13 @@ export class RoomsService {
       });
       if (!model) throw new NotFoundException('平台模型不存在或已禁用');
       displayName = model.displayName;
+    } else if (dto.memberType === 'AI_ROLE') {
+      const role = await this.prisma.aiRole.findFirst({
+        where: { id: dto.memberId, userId, enabled: true },
+      });
+      if (!role) throw new NotFoundException('AI 角色不存在或已停用');
+      displayName = role.name;
     } else {
-      // 私有模型仅本人可加入自己的房间
       const model = await this.prisma.privateModel.findFirst({
         where: { id: dto.memberId, userId, enabled: true },
       });
@@ -120,13 +185,15 @@ export class RoomsService {
     }
 
     const aiCount = await this.prisma.roomMember.count({
-      where: { roomId, memberType: { in: [MemberType.PLATFORM_AI, MemberType.PRIVATE_AI] } },
+      where: {
+        roomId,
+        memberType: { in: [MemberType.PLATFORM_AI, MemberType.PRIVATE_AI, MemberType.AI_ROLE] },
+      },
     });
     if (aiCount >= MAX_AI_PER_ROOM) {
       throw new BadRequestException(`每个房间最多加入 ${MAX_AI_PER_ROOM} 个 AI`);
     }
 
-    // 同房间禁止重名展示名（@ 精确匹配需要），大小写不敏感
     const dup = await this.prisma.roomMember.findFirst({
       where: { roomId, displayName: { equals: displayName, mode: 'insensitive' } },
     });
@@ -159,6 +226,17 @@ export class RoomsService {
     return { ok: true };
   }
 
+  /** 轮流发言：推进下标并持久化 */
+  async advanceRoundRobin(roomId: string, memberCount: number): Promise<number> {
+    const room = await this.prisma.chatRoom.findUniqueOrThrow({ where: { id: roomId } });
+    const current = room.roundRobinIndex % Math.max(memberCount, 1);
+    await this.prisma.chatRoom.update({
+      where: { id: roomId },
+      data: { roundRobinIndex: room.roundRobinIndex + 1 },
+    });
+    return current;
+  }
+
   /** 房间归属校验：仅房主可访问，跨用户 404 */
   async ensureOwned(userId: string, roomId: string): Promise<ChatRoom> {
     const room = await this.prisma.chatRoom.findFirst({ where: { id: roomId, userId } });
@@ -166,3 +244,6 @@ export class RoomsService {
     return room;
   }
 }
+
+/** 供测试/前端使用的发言方式转换 */
+export { applySpeechMode };

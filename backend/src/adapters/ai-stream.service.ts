@@ -1,11 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ProviderType } from '@prisma/client';
-import { AdapterConfig, ChatMessage } from './adapter.types';
+import { AdapterConfig, ChatMessage, StreamDelta } from './adapter.types';
 import { getAdapter } from './providers';
 
 export interface StreamCallbacks {
   /** 每个增量 token 回调（用于 SSE 透传给前端） */
-  onDelta: (text: string) => void;
+  onDelta: (delta: StreamDelta) => void;
 }
 
 export class UpstreamError extends Error {
@@ -78,7 +78,7 @@ export class AiStreamService {
 
         const delta = adapter.parseStream(data);
         if (delta) {
-          fullText += delta;
+          if (delta.kind === 'content') fullText += delta.text;
           callbacks.onDelta(delta);
         }
         if (adapter.isComplete(data)) completed = true;

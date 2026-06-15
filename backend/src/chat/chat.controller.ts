@@ -9,7 +9,8 @@ import { SendChatDto } from './dto/chat.dto';
  * 事件协议：
  *   meta         { userMessage, targets }       — 用户消息已入库 + 本次响应的 AI 列表
  *   ai_start     { memberId, name }
- *   ai_delta     { memberId, text }             — 增量打字内容
+ *   ai_thinking_delta { memberId, text }      — 深度思考增量
+ *   ai_delta     { memberId, text }             — 正文增量打字
  *   ai_done      { memberId, messageId, content, deducted, quota }
  *   ai_error     { memberId, name, message }
  *   ai_cancelled { memberId, name }
@@ -32,16 +33,27 @@ export class ChatController {
     req.on('close', () => abort.abort());
 
     let headersFlushed = false;
+    const flushSse = () => {
+      const resWithFlush = res as Response & { flush?: () => void };
+      if (typeof resWithFlush.flush === 'function') {
+        resWithFlush.flush();
+        return;
+      }
+      res.socket?.uncork?.();
+    };
+
     const emit = (event: string, data: unknown) => {
       if (!headersFlushed) {
         res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('Cache-Control', 'no-cache, no-transform');
         res.setHeader('Connection', 'keep-alive');
+        res.setHeader('X-Accel-Buffering', 'no');
         res.flushHeaders();
         headersFlushed = true;
       }
       if (!res.writableEnded) {
         res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        flushSse();
       }
     };
 

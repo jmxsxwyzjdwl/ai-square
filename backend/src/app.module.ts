@@ -12,6 +12,8 @@ import { GlobalExceptionFilter } from './common/http-exception.filter';
 import { TransformInterceptor } from './common/transform.interceptor';
 import { HealthController } from './health/health.controller';
 import { PrismaModule } from './prisma/prisma.module';
+import { ModelProvidersModule } from './model-providers/model-providers.module';
+import { AiRolesModule } from './ai-roles/ai-roles.module';
 import { PrivateModelsModule } from './private-models/private-models.module';
 import { QuotaModule } from './quota/quota.module';
 import { RedisModule } from './redis/redis.module';
@@ -27,6 +29,8 @@ import { RoomsModule } from './rooms/rooms.module';
     QuotaModule,
     AuthModule,
     PrivateModelsModule,
+    ModelProvidersModule,
+    AiRolesModule,
     RoomsModule,
     ChatModule,
     AdminModule,

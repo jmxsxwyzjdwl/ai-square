@@ -9,7 +9,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { AuthUser, CurrentUser } from '../auth/jwt-auth.guard';
-import { AddMemberDto, CreateRoomDto, RenameRoomDto } from './dto/room.dto';
+import { AddMemberDto, CreateRoomDto, UpdateRoomDto } from './dto/room.dto';
 import { MessagesService } from './messages.service';
 import { RoomsService } from './rooms.service';
 
@@ -27,7 +27,7 @@ export class RoomsController {
 
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateRoomDto) {
-    return this.rooms.createRoom(user.userId, dto.name);
+    return this.rooms.createRoom(user.userId, dto);
   }
 
   @Get(':id')
@@ -36,12 +36,12 @@ export class RoomsController {
   }
 
   @Patch(':id')
-  rename(
+  update(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,
-    @Body() dto: RenameRoomDto,
+    @Body() dto: UpdateRoomDto,
   ) {
-    return this.rooms.renameRoom(user.userId, id, dto.name);
+    return this.rooms.updateRoom(user.userId, id, dto);
   }
 
   @Delete(':id')
@@ -76,5 +76,23 @@ export class RoomsController {
   ) {
     await this.rooms.ensureOwned(user.userId, id);
     return this.messages.history(id, Math.min(Number(limit) || 100, 500));
+  }
+
+  /** 清空房间全部聊天记录 */
+  @Delete(':id/messages')
+  async clearMessages(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    await this.rooms.ensureOwned(user.userId, id);
+    return this.messages.clearHistory(id);
+  }
+
+  /** 删除单条聊天记录 */
+  @Delete(':id/messages/:messageId')
+  async deleteMessage(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Param('messageId') messageId: string,
+  ) {
+    await this.rooms.ensureOwned(user.userId, id);
+    return this.messages.deleteMessage(id, messageId);
   }
 }

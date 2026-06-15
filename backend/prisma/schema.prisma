@@ -45,7 +45,21 @@ enum ProviderType {
 enum MemberType {
   USER // 房主本人
   PLATFORM_AI // 平台预设模型
-  PRIVATE_AI // 用户私有模型
+  PRIVATE_AI // 用户私有模型（遗留）
+  AI_ROLE // 用户自定义 AI 角色
+}
+
+/// 群聊类型（对应 BotGroup 角色群 / 专家群，不含开发群）
+enum GroupType {
+  ROLE // 角色群：多 AI 闲聊、脑暴
+  EXPERT // 专家群：分工协作产出方案
+}
+
+/// 发言方式（角色群专用；专家群默认全员圆桌）
+enum SpeechMode {
+  SMART // 智能点名：按消息内容选最相关角色
+  ROUND_ROBIN // 轮流发言
+  ALL // 全员圆桌
 }
 
 // ============ 用户与套餐 ============
@@ -62,6 +76,8 @@ model User {
   quota         Quota?
   subscriptions Subscription[]
   privateModels PrivateModel[]
+  modelProviders ModelProvider[]
+  aiRoles       AiRole[]
   chatRooms     ChatRoom[]
   usageLogs     UsageLog[]
 
@@ -177,14 +193,64 @@ model PrivateModel {
   @@map("private_models")
 }
 
+/// 用户模型供应商（API 连接 + 可用模型列表）
+model ModelProvider {
+  id              String   @id @default(cuid())
+  userId          String   @map("user_id")
+  vendorName      String   @map("vendor_name") // 厂商显示名，如 DeepSeek、Kimi
+  apiBaseUrl      String   @map("api_base_url")
+  encryptedApiKey String   @map("encrypted_api_key")
+  /// 该供应商下可用的模型 ID 列表
+  modelIds        Json     @default("[]") @map("model_ids")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roles AiRole[]
+
+  @@index([userId])
+  @@map("model_providers")
+}
+
+/// 用户自定义 AI 角色（绑定供应商 + 模型 + 人设）
+model AiRole {
+  id           String  @id @default(cuid())
+  userId       String  @map("user_id")
+  name         String // 角色名称，房间内 @ 用
+  avatar       String  @default("🤖") // emoji 或图片 URL
+  description  String  @default("")
+  providerId   String  @map("provider_id")
+  modelId      String  @map("model_id") // 从 provider.modelIds 中选择
+  systemPrompt String  @default("") @map("system_prompt")
+  enabled      Boolean @default(true)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider ModelProvider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([providerId])
+  @@map("ai_roles")
+}
+
 // ============ 聊天室 ============
 
 model ChatRoom {
-  id        String   @id @default(cuid())
-  userId    String   @map("user_id") // 房主
-  name      String
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id                 String      @id @default(cuid())
+  userId             String      @map("user_id") // 房主
+  name               String
+  description        String      @default("")
+  groupType          GroupType   @default(ROLE) @map("group_type")
+  speechMode         SpeechMode  @default(SMART) @map("speech_mode")
+  /// 专家群工作流模板 id（expert_consult | proposal | ...）
+  workflowTemplateId String?     @map("workflow_template_id")
+  /// 轮流发言模式下一位回复者的成员下标（持久化轮转状态）
+  roundRobinIndex    Int         @default(0) @map("round_robin_index")
+  createdAt          DateTime    @default(now()) @map("created_at")
+  updatedAt          DateTime    @updatedAt @map("updated_at")
 
   user     User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   members  RoomMember[]

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { MemberType, Message } from '@prisma/client';
 import { ChatMessage } from '../adapters/adapter.types';
 import { PrismaService } from '../prisma/prisma.service';
@@ -31,6 +31,22 @@ export class MessagesService {
       take: limit,
     });
     return messages.reverse();
+  }
+
+  /** 删除单条消息（仅限该房间） */
+  async deleteMessage(roomId: string, messageId: string): Promise<{ ok: true }> {
+    const message = await this.prisma.message.findFirst({
+      where: { id: messageId, roomId },
+    });
+    if (!message) throw new NotFoundException('消息不存在');
+    await this.prisma.message.delete({ where: { id: messageId } });
+    return { ok: true };
+  }
+
+  /** 清空房间全部聊天记录 */
+  async clearHistory(roomId: string): Promise<{ ok: true; deleted: number }> {
+    const result = await this.prisma.message.deleteMany({ where: { roomId } });
+    return { ok: true, deleted: result.count };
   }
 
   /** 消息入库 + 超出 500 条自动清理最旧记录 */
@@ -76,12 +92,43 @@ export class MessagesService {
     targetMemberId: string;
     /** 链式对话：被引用 AI 的上一条回复，注入 system prompt */
     referencedReplies?: { aiName: string; content: string }[];
+    /** 轮流发言：本轮前面 AI 已完成的回复，供后续 AI 参考并补充不同角度 */
+    roundRobinPriorReplies?: { aiName: string; content: string }[];
+    /** 专家群协调者提示 */
+    extraSystemPrompt?: string;
+    /** AI 角色自定义 System Prompt（优先于默认人设） */
+    roleSystemPrompt?: string;
+    /** AI 角色描述 */
+    roleDescription?: string;
   }): Promise<ChatMessage[]> {
-    const { roomId, targetAiName, targetMemberId, referencedReplies } = params;
+    const {
+      roomId,
+      targetAiName,
+      targetMemberId,
+      referencedReplies,
+      roundRobinPriorReplies,
+      extraSystemPrompt,
+      roleSystemPrompt,
+      roleDescription,
+    } = params;
 
-    let system = `你是 ${targetAiName}，正在与用户进行群聊。请直接回应，不要重复用户的问题。`;
+    let system = roleSystemPrompt?.trim()
+      ? roleSystemPrompt.trim()
+      : `你是 ${targetAiName}，正在与用户进行群聊。请直接回应，不要重复用户的问题。`;
+    if (roleDescription?.trim()) {
+      system += `\n\n【角色描述】${roleDescription.trim()}`;
+    }
+    if (extraSystemPrompt) {
+      system += `\n\n【协作指引】${extraSystemPrompt}`;
+    }
     for (const ref of referencedReplies ?? []) {
       system += `\n以下是 ${ref.aiName} 的上一条回复，请基于此回应：${ref.content}`;
+    }
+    if ((roundRobinPriorReplies ?? []).length > 0) {
+      system += '\n\n【轮流发言】以下是本轮前面 AI 的发言，请阅读后给出你的补充、不同角度的解析或独立见解，不要简单重复：';
+      for (const ref of roundRobinPriorReplies ?? []) {
+        system += `\n\n${ref.aiName}：\n${ref.content}`;
+      }
     }
 
     const recent = await this.prisma.message.findMany({

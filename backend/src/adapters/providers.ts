@@ -4,7 +4,24 @@ import {
   BuiltRequest,
   ChatMessage,
   ModelAdapter,
+  StreamDelta,
 } from './adapter.types';
+
+function pickThinking(delta: Record<string, unknown>): string | null {
+  for (const key of ['reasoning_content', 'reasoning', 'thinking']) {
+    const v = delta[key];
+    if (typeof v === 'string' && v) return v;
+  }
+  return null;
+}
+
+function contentDelta(text: string): StreamDelta {
+  return { kind: 'content', text };
+}
+
+function thinkingDelta(text: string): StreamDelta {
+  return { kind: 'thinking', text };
+}
 
 /** OpenAI 兼容协议（/chat/completions + SSE delta） */
 class OpenAICompatibleAdapter implements ModelAdapter {
@@ -33,11 +50,17 @@ class OpenAICompatibleAdapter implements ModelAdapter {
     };
   }
 
-  parseStream(eventData: string): string | null {
+  parseStream(eventData: string): StreamDelta | null {
     if (eventData === '[DONE]') return null;
     try {
       const json = JSON.parse(eventData);
-      return json.choices?.[0]?.delta?.content ?? null;
+      const delta = json.choices?.[0]?.delta as Record<string, unknown> | undefined;
+      if (!delta) return null;
+      const thinking = pickThinking(delta);
+      if (thinking) return thinkingDelta(thinking);
+      const content = delta.content;
+      if (typeof content === 'string' && content) return contentDelta(content);
+      return null;
     } catch {
       return null;
     }
@@ -103,10 +126,20 @@ class AnthropicAdapter implements ModelAdapter {
     };
   }
 
-  parseStream(eventData: string): string | null {
+  parseStream(eventData: string): StreamDelta | null {
     try {
       const json = JSON.parse(eventData);
-      if (json.type === 'content_block_delta') return json.delta?.text ?? null;
+      if (json.type === 'content_block_delta') {
+        const delta = json.delta as Record<string, unknown> | undefined;
+        if (!delta) return null;
+        if (delta.type === 'thinking_delta' && typeof delta.thinking === 'string' && delta.thinking) {
+          return thinkingDelta(delta.thinking);
+        }
+        if (delta.type === 'text_delta' && typeof delta.text === 'string' && delta.text) {
+          return contentDelta(delta.text);
+        }
+        if (typeof delta.text === 'string' && delta.text) return contentDelta(delta.text);
+      }
       return null;
     } catch {
       return null;
