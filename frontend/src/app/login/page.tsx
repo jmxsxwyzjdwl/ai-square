@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FormEvent, useState } from 'react';
 import { AuthApi, setTokens } from '@/lib/api';
+import { useWorkspace } from '@/components/WorkspaceProvider';
 
 const PRESET_ACCOUNTS = [
   { label: '测试用户', email: 'test@ai-square.local', password: 'Test@123456' },
@@ -12,6 +13,7 @@ const PRESET_ACCOUNTS = [
 
 export default function LoginPage() {
   const router = useRouter();
+  const { refreshAuth } = useWorkspace();
   const [email, setEmail] = useState<string>(PRESET_ACCOUNTS[0].email);
   const [password, setPassword] = useState<string>(PRESET_ACCOUNTS[0].password);
   const [error, setError] = useState('');
@@ -24,6 +26,9 @@ export default function LoginPage() {
     try {
       const data = await AuthApi.login(email, password);
       setTokens(data.accessToken, data.refreshToken);
+      // 先刷新 WorkspaceProvider 中的用户信息，再跳转，
+      // 避免 AppShell 因 me=null 重定向回 /login
+      await refreshAuth();
       router.replace(data.role === 'ADMIN' ? '/admin' : '/chat');
     } catch (err) {
       setError((err as Error).message);

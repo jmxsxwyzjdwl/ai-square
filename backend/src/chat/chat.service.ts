@@ -20,6 +20,13 @@ const PLATFORM_MODEL_RATE = { limit: 60, windowSec: 60 };
 const PRIVATE_PROXY_RATE = { limit: 30, windowSec: 60 };
 /** 后端 SSE 最大片段长度，避免单次回传过大导致前端渲染卡顿 */
 const SSE_CHUNK_SIZE = 24;
+/** 游戏循环最大轮数（安全上限，防止 AI 无限循环） */
+const MAX_GAME_ROUNDS = 15;
+/** 游戏循环续接提示词：提醒裁判根据历史记录继续推进 */
+const GAME_LOOP_CONTINUATION_PROMPT =
+  '请根据以上所有对话记录继续推进游戏流程。' +
+  '在你的回复中，请明确 @mention 需要行动的玩家名字来触发他们。' +
+  '如果游戏已经结束（某一方获胜），请在回复开头明确说出「游戏结束」并宣布获胜方。';
 
 export type SseEmit = (event: string, data: unknown) => void;
 
@@ -89,6 +96,19 @@ export class ChatService {
       senderName: me?.displayName ?? '我',
       content: dto.content,
     });
+
+    // ===== 导演模式：裁判先回复，再根据其回复中的 @提及 触发对应 AI =====
+    if (room.directorMemberId) {
+      const director = aiMembers.find((m) => m.id === room.directorMemberId);
+      if (director) {
+        await this.runDirectorMode(
+          userId, roomId, room, director, aiMembers, dto, emit, clientAbort,
+          userMessage, me?.displayName ?? '我', coordinatorPrompt,
+        );
+        emit('done', { ok: true });
+        return;
+      }
+    }
 
     emit('meta', {
       userMessage,
@@ -398,6 +418,7 @@ export class ChatService {
         roleSystemPrompt,
         roleDescription,
         roleSkillContext,
+        roomLevelSystemPrompt: member.systemPrompt ?? undefined,
       });
 
       const fullText = await this.aiStream.stream(
@@ -460,6 +481,97 @@ export class ChatService {
     } finally {
       if (tracked && tier) await this.quota.releaseTrack(userId, tier);
     }
+  }
+
+  /**
+   * 导演模式（游戏循环）：
+   * 裁判先回复 → 解析 @提及 → 触发被点名 AI 行动 →
+   * 自动再次调用裁判（此时 buildContext 已包含全部历史）→
+   * 循环直至裁判宣布「游戏结束」或达到轮数上限。
+   *
+   * 游戏状态隐式存储于消息历史中，无需额外状态机。
+   */
+  private async runDirectorMode(
+    userId: string,
+    roomId: string,
+    room: ChatRoom,
+    director: RoomMember,
+    aiMembers: RoomMember[],
+    dto: SendChatDto,
+    emit: SseEmit,
+    clientAbort: AbortSignal,
+    userMessage: { id: string; content: string; createdAt: Date; roomId: string; senderType: MemberType; senderId: string; senderName: string },
+    userDisplayName: string,
+    coordinatorPrompt: string | undefined,
+  ): Promise<void> {
+    // 构建玩家名单提示词，让裁判知道有哪些真实玩家可以 @mention
+    const playerRoster = aiMembers
+      .filter((m) => m.id !== director.id)
+      .map((m) => m.displayName)
+      .join('、');
+    const rosterPrompt =
+      `【参与本局游戏的玩家名单】${playerRoster}\n` +
+      '请在你的回复中使用以上真实玩家名字来 @mention 他们，以触发对应玩家行动。不要编造其他名字。';
+
+    // 第一轮需要 emit meta（创建用户消息气泡和裁判占位气泡）
+    emit('meta', {
+      userMessage,
+      targets: [{ memberId: director.id, name: director.displayName }],
+    });
+
+    for (let round = 0; round < MAX_GAME_ROUNDS; round++) {
+      if (clientAbort.aborted) break;
+
+      // ===== Phase 1: 裁判回复 =====
+      // 第 0 轮用原始 coordinatorPrompt + 玩家名单；后续轮次叠加续接提示词
+      const judgeExtraPrompt = round === 0
+        ? [coordinatorPrompt, rosterPrompt].filter(Boolean).join('\n\n') || undefined
+        : [coordinatorPrompt, rosterPrompt, GAME_LOOP_CONTINUATION_PROMPT].filter(Boolean).join('\n\n') || undefined;
+
+      const judgeReply = await this.invokeAi(
+        userId, roomId, { member: director },
+        [], judgeExtraPrompt, emit, clientAbort, [], dto.content,
+      );
+      if (!judgeReply || clientAbort.aborted) break;
+
+      // 检测游戏结束标志
+      if (judgeReply.includes('游戏结束') || judgeReply.includes('遊戲結束')) break;
+
+      // ===== Phase 2: 解析裁判回复中 @提及的 AI，触发它们行动 =====
+      const phase2Targets = this.parseMentionsFromText(judgeReply, aiMembers, director);
+      if (phase2Targets.length === 0) {
+        // 裁判未点名任何人（可能是过渡旁白），自动进入下一轮
+        continue;
+      }
+
+      // 裁判的回复作为 referencedReply 注入，让被点名的 AI 知道裁判对它说了什么
+      const directorReference = [{ aiName: director.displayName, content: judgeReply }];
+      await this.runWithConcurrency(
+        phase2Targets.map((t) =>
+          () => this.invokeAi(
+            userId, roomId, t, directorReference, coordinatorPrompt,
+            emit, clientAbort, [], dto.content,
+          ),
+        ),
+        MAX_PARALLEL_STREAMS,
+      );
+      // 本轮结束，进入下一轮：裁判将自动被再次调用，
+      // buildContext 会从数据库取最近 20 条消息（含本轮所有 AI 回复），
+      // 裁判据此判断游戏进度并决定下一步行动
+    }
+  }
+
+  /** 从文本中解析 @提及 或名称匹配的 AI 成员（排除指定成员） */
+  private parseMentionsFromText(
+    text: string,
+    aiMembers: RoomMember[],
+    exclude: RoomMember,
+  ): AiTarget[] {
+    const lower = text.toLowerCase();
+    const matched = aiMembers.filter(
+      (m) => m.id !== exclude.id && lower.includes(m.displayName.toLowerCase()),
+    );
+    return matched.map((member) => ({ member }));
   }
 
   /** 简单并发池：最多 limit 个任务同时执行 */

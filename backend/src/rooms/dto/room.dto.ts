@@ -67,6 +67,10 @@ export class UpdateRoomDto {
   @IsOptional()
   @IsString()
   workflowTemplateId?: string;
+
+  @IsOptional()
+  @IsString()
+  directorMemberId?: string | null;
 }
 
 export class AddMemberDto {
@@ -76,4 +80,11 @@ export class AddMemberDto {
   @IsString()
   @IsNotEmpty()
   memberId: string;
+}
+
+export class UpdateMemberDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  systemPrompt?: string;
 }

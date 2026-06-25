@@ -102,6 +102,8 @@ function ChatRoomPage() {
   const pendingUserMsgRef = useRef<string | null>(null);
   const sendingRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const scrollContainerRef = useRef<HTMLElement | null>(null);
+  const isPinnedRef = useRef(true);
   const streamBufferRef = useRef<Record<string, { content: string; thinking: string; name?: string }>>({});
   const pendingFinalizeRef = useRef<Record<string, ChatMessage>>({});
   const streamFlushTimerRef = useRef<number | null>(null);
@@ -128,7 +130,26 @@ function ChatRoomPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId, rooms]);
 
+  // 检测用户是否贴底（距底部 120px 以内），只有贴底时才自动滚动
   useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const handleScroll = () => {
+      const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+      isPinnedRef.current = distanceFromBottom < 120;
+    };
+    el.addEventListener('scroll', handleScroll, { passive: true });
+    return () => el.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  // 用户发送消息时重置为贴底状态
+  useEffect(() => {
+    if (sending) isPinnedRef.current = true;
+  }, [sending]);
+
+  // 只有贴底时才自动滚动到最新消息
+  useEffect(() => {
+    if (!isPinnedRef.current) return;
     bottomRef.current?.scrollIntoView({ behavior: sending ? 'auto' : 'smooth' });
   }, [messages, sending]);
 
@@ -611,7 +632,7 @@ function ChatRoomPage() {
           </header>
 
           <div className="grid min-h-0 flex-1 grid-cols-1">
-            <main className="min-h-0 overflow-y-auto bg-gradient-to-b from-slate-50/50 to-slate-100/30 px-6 py-6">
+            <main ref={scrollContainerRef} className="min-h-0 overflow-y-auto bg-gradient-to-b from-slate-50/50 to-slate-100/30 px-6 py-6">
               {notice && <div className="mx-auto mb-4 max-w-4xl rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-sm text-amber-700 backdrop-blur">{notice}</div>}
               <div className="mx-auto max-w-4xl space-y-5">
                 {messages.map((msg) => (

@@ -9,7 +9,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { AuthUser, CurrentUser } from '../auth/jwt-auth.guard';
-import { AddMemberDto, CreateRoomDto, UpdateRoomDto } from './dto/room.dto';
+import { AddMemberDto, CreateRoomDto, UpdateMemberDto, UpdateRoomDto } from './dto/room.dto';
 import { MessagesService } from './messages.service';
 import { RoomsService } from './rooms.service';
 
@@ -56,6 +56,16 @@ export class RoomsController {
     @Body() dto: AddMemberDto,
   ) {
     return this.rooms.addMember(user.userId, id, dto);
+  }
+
+  @Patch(':id/members/:memberId')
+  updateMember(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Param('memberId') memberId: string,
+    @Body() dto: UpdateMemberDto,
+  ) {
+    return this.rooms.updateMember(user.userId, id, memberId, dto);
   }
 
   @Delete(':id/members/:memberId')

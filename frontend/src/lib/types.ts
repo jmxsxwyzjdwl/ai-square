@@ -119,6 +119,7 @@ export interface Room {
   groupType: 'ROLE' | 'EXPERT';
   speechMode: 'SMART' | 'ROUND_ROBIN' | 'ALL';
   workflowTemplateId: string | null;
+  directorMemberId: string | null;
   createdAt: string;
   updatedAt: string;
   _count?: { members: number };
@@ -135,6 +136,7 @@ export interface RoomMember {
   tier: 'NORMAL' | 'ADVANCED' | null;
   enabled: boolean;
   iconUrl: string | null;
+  systemPrompt?: string | null;
 }
 
 export interface RoomDetail extends Room {

@@ -322,6 +322,8 @@ model ChatRoom {
   workflowTemplateId String?     @map("workflow_template_id")
   /// 轮流发言模式下一位回复者的成员下标（持久化轮转状态）
   roundRobinIndex    Int         @default(0) @map("round_robin_index")
+  /// 导演模式：指定裁判成员 ID（RoomMember.id），裁判先回复，再根据其回复中的 @提及 触发对应 AI
+  directorMemberId   String?     @map("director_member_id")
   createdAt          DateTime    @default(now()) @map("created_at")
   updatedAt          DateTime    @updatedAt @map("updated_at")
 
@@ -341,6 +343,8 @@ model RoomMember {
   memberId   String     @map("member_id") // user.id / platform_model.id / private_model.id
   /// @ 匹配用展示名快照（大小写不敏感匹配在业务层处理）
   displayName String    @map("display_name")
+  /// 群聊级系统提示词（叠加在角色全局 systemPrompt 之后，仅对本房间生效）
+  systemPrompt String?  @map("system_prompt") @db.Text
   createdAt  DateTime   @default(now()) @map("created_at")
 
   room ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)

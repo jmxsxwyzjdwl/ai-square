@@ -4,9 +4,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FormEvent, useState } from 'react';
 import { AuthApi, setTokens } from '@/lib/api';
+import { useWorkspace } from '@/components/WorkspaceProvider';
 
 export default function RegisterPage() {
   const router = useRouter();
+  const { refreshAuth } = useWorkspace();
   const [nickname, setNickname] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -20,6 +22,7 @@ export default function RegisterPage() {
     try {
       const data = await AuthApi.register(email, password, nickname);
       setTokens(data.accessToken, data.refreshToken);
+      await refreshAuth();
       router.replace('/chat');
     } catch (err) {
       setError((err as Error).message);

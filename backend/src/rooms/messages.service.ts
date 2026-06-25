@@ -93,6 +93,8 @@ export class MessagesService {
     roleDescription?: string;
     /** 名人 Skill 上下文（summary + 匹配 sections） */
     roleSkillContext?: string;
+    /** 群聊级系统提示词（叠加在角色全局 systemPrompt 之后，仅对本房间生效） */
+    roomLevelSystemPrompt?: string;
   }): Promise<ChatMessage[]> {
     const {
       roomId,
@@ -104,6 +106,7 @@ export class MessagesService {
       roleSystemPrompt,
       roleDescription,
       roleSkillContext,
+      roomLevelSystemPrompt,
     } = params;
 
     let system = roleSystemPrompt?.trim()
@@ -114,6 +117,9 @@ export class MessagesService {
     }
     if (roleSkillContext?.trim()) {
       system += `\n\n${roleSkillContext.trim()}`;
+    }
+    if (roomLevelSystemPrompt?.trim()) {
+      system += `\n\n【本群身份】${roomLevelSystemPrompt.trim()}`;
     }
     if (extraSystemPrompt) {
       system += `\n\n【协作指引】${extraSystemPrompt}`;

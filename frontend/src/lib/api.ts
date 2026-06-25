@@ -234,6 +234,7 @@ export const RoomApi = {
       description: string;
       speechMode: 'SMART' | 'ROUND_ROBIN' | 'ALL';
       workflowTemplateId: string;
+      directorMemberId: string | null;
     }>,
   ) => api<Room>(`/api/rooms/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   rename: (id: string, name: string) =>
@@ -243,6 +244,8 @@ export const RoomApi = {
     api(`/api/rooms/${id}/members`, { method: 'POST', body: JSON.stringify({ memberType, memberId }) }),
   removeMember: (roomId: string, memberRecordId: string) =>
     api<{ ok: true }>(`/api/rooms/${roomId}/members/${memberRecordId}`, { method: 'DELETE' }),
+  updateMember: (roomId: string, memberRecordId: string, body: { systemPrompt?: string }) =>
+    api(`/api/rooms/${roomId}/members/${memberRecordId}`, { method: 'PATCH', body: JSON.stringify(body) }),
   messages: (id: string) => api<ChatMessage[]>(`/api/rooms/${id}/messages?limit=500`),
   clearMessages: (id: string) => api<{ ok: true; deleted: number }>(`/api/rooms/${id}/messages`, { method: 'DELETE' }),
   deleteMessage: (roomId: string, messageId: string) =>

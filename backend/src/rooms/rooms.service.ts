@@ -10,7 +10,7 @@ import {
   getExpertWorkflowTemplate,
 } from '../config/group-product';
 import { PrismaService } from '../prisma/prisma.service';
-import { AddMemberDto, CreateRoomDto, UpdateRoomDto } from './dto/room.dto';
+import { AddMemberDto, CreateRoomDto, UpdateMemberDto, UpdateRoomDto } from './dto/room.dto';
 
 /** 每房间 AI 成员上限（MVP 固定） */
 export const MAX_AI_PER_ROOM = 10;
@@ -91,6 +91,9 @@ export class RoomsService {
         ...(dto.speechMode !== undefined ? { speechMode: dto.speechMode } : {}),
         ...(dto.workflowTemplateId !== undefined
           ? { workflowTemplateId: dto.workflowTemplateId }
+          : {}),
+        ...(dto.directorMemberId !== undefined
+          ? { directorMemberId: dto.directorMemberId || null }
           : {}),
       },
     });
@@ -211,6 +214,22 @@ export class RoomsService {
     } catch {
       throw new ConflictException('该 AI 已在房间中');
     }
+  }
+
+  /** 更新成员群聊级系统提示词 */
+  async updateMember(userId: string, roomId: string, memberRecordId: string, dto: UpdateMemberDto) {
+    await this.ensureOwned(userId, roomId);
+    const member = await this.prisma.roomMember.findFirst({
+      where: { id: memberRecordId, roomId },
+    });
+    if (!member) throw new NotFoundException('成员不存在');
+    if (member.memberType === MemberType.USER) {
+      throw new BadRequestException('不能修改房主的身份设置');
+    }
+    return this.prisma.roomMember.update({
+      where: { id: memberRecordId },
+      data: { systemPrompt: dto.systemPrompt ?? null },
+    });
   }
 
   async removeMember(userId: string, roomId: string, memberRecordId: string) {
