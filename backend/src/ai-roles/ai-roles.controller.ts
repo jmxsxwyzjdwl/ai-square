@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AuthUser, CurrentUser } from '../auth/jwt-auth.guard';
-import { CreateAiRoleDto, UpdateAiRoleDto } from './dto/ai-role.dto';
+import { CreateAiRoleDto, UpdateAiRoleDto, BindPersonSkillDto } from './dto/ai-role.dto';
 import { AiRolesService } from './ai-roles.service';
 
 @Controller('ai-roles')
@@ -17,6 +17,15 @@ export class AiRolesController {
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateAiRoleDto) {
     return this.service.create(user.userId, dto);
+  }
+
+  @Patch(':id/person-skill')
+  bindPersonSkill(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: BindPersonSkillDto,
+  ) {
+    return this.service.bindPersonSkill(user.userId, id, dto);
   }
 
   @Patch(':id')

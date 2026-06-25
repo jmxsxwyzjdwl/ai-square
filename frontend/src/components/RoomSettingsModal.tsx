@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Select from '@/components/Select';
 import { RoomApi } from '@/lib/api';
 import { confirm } from '@/lib/feedback';
 import {
@@ -139,17 +140,13 @@ export default function RoomSettingsModal({ open, room, onClose, onUpdated, onDe
               <div className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
                 当前：{getExpertWorkflowTemplate(room.workflowTemplateId)?.label ?? '专家会诊'}
               </div>
-              <select
-                className="input mt-3"
+              <Select
+                className="mt-3"
                 value={workflowId}
-                onChange={(e) => setWorkflowId(e.target.value)}
-              >
-                {expertWorkflowTemplates.map((tpl) => (
-                  <option key={tpl.id} value={tpl.id}>
-                    {tpl.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => setWorkflowId(v)}
+                options={expertWorkflowTemplates.map((tpl) => ({ value: tpl.id, label: tpl.label }))}
+                placeholder="选择协作模板"
+              />
             </div>
           )}
 

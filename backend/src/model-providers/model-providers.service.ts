@@ -1,8 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { ModelProvider } from '@prisma/client';
+import { ModelProvider, Prisma } from '@prisma/client';
 import { decryptSecret, encryptSecret, maskSecret } from '../common/crypto.util';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateModelProviderDto, UpdateModelProviderDto } from './dto/model-provider.dto';
+import { CreateModelProviderDto, TestConnectionDto, UpdateModelProviderDto } from './dto/model-provider.dto';
 
 @Injectable()
 export class ModelProvidersService {
@@ -39,6 +39,15 @@ export class ModelProvidersService {
       apiBaseUrl: provider.apiBaseUrl,
       modelIds,
       maskedKey,
+      description: provider.description,
+      enabled: provider.enabled,
+      temperature: provider.temperature,
+      topP: provider.topP,
+      topK: provider.topK,
+      maxTokens: provider.maxTokens,
+      frequencyPenalty: provider.frequencyPenalty,
+      presencePenalty: provider.presencePenalty,
+      customParams: provider.customParams,
       createdAt: provider.createdAt,
       updatedAt: provider.updatedAt,
     };
@@ -61,6 +70,15 @@ export class ModelProvidersService {
         apiBaseUrl: dto.apiBaseUrl.replace(/\/+$/, ''),
         encryptedApiKey: encryptSecret(dto.apiKey),
         modelIds,
+        description: dto.description ?? '',
+        enabled: dto.enabled ?? true,
+        temperature: dto.temperature,
+        topP: dto.topP,
+        topK: dto.topK,
+        maxTokens: dto.maxTokens,
+        frequencyPenalty: dto.frequencyPenalty,
+        presencePenalty: dto.presencePenalty,
+        customParams: (dto.customParams ?? Prisma.JsonNull) as Prisma.InputJsonValue,
       },
     });
     return this.toView(provider);
@@ -87,6 +105,15 @@ export class ModelProvidersService {
         vendorName: dto.vendorName?.trim(),
         apiBaseUrl: dto.apiBaseUrl?.replace(/\/+$/, ''),
         modelIds,
+        description: dto.description,
+        enabled: dto.enabled,
+        temperature: dto.temperature,
+        topP: dto.topP,
+        topK: dto.topK,
+        maxTokens: dto.maxTokens,
+        frequencyPenalty: dto.frequencyPenalty,
+        presencePenalty: dto.presencePenalty,
+        customParams: dto.customParams as Prisma.InputJsonValue | undefined,
         ...(dto.apiKey ? { encryptedApiKey: encryptSecret(dto.apiKey) } : {}),
       },
     });
@@ -107,5 +134,46 @@ export class ModelProvidersService {
     const provider = await this.prisma.modelProvider.findFirst({ where: { id, userId } });
     if (!provider) throw new NotFoundException('模型供应商不存在');
     return provider;
+  }
+
+  /** 测试连接：用填写的 Key + Base URL + 模型 ID 发一次最小 Chat Completion */
+  async testConnection(userId: string, _providerId: string, dto: TestConnectionDto) {
+    const baseUrl = dto.apiBaseUrl.replace(/\/+$/, '');
+    const url = new URL('/chat/completions', baseUrl).toString();
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${dto.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: dto.modelId,
+          messages: [{ role: 'user', content: 'ping' }],
+          max_tokens: 1,
+        }),
+        signal: controller.signal,
+      });
+
+      if (res.ok) {
+        return { success: true, status: res.status, message: '连接成功' };
+      }
+
+      const errorBody = await res.text().catch(() => '');
+      return {
+        success: false,
+        status: res.status,
+        message: `HTTP ${res.status}: ${errorBody.slice(0, 300)}`,
+      };
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : '未知错误';
+      return { success: false, status: 0, message };
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 }

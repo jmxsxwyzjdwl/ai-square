@@ -53,8 +53,47 @@ export interface ModelProvider {
   apiBaseUrl: string;
   modelIds: string[];
   maskedKey: string;
+  description: string;
+  enabled: boolean;
+  temperature: number | null;
+  topP: number | null;
+  topK: number | null;
+  maxTokens: number | null;
+  frequencyPenalty: number | null;
+  presencePenalty: number | null;
+  customParams: Record<string, unknown> | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PersonSkillPreview {
+  id: string;
+  subjectName: string;
+  title: string;
+  summarySnippet: string;
+  sectionTitles: string[];
+  distilledAt: string;
+}
+
+export interface PersonSkillDetail extends PersonSkillPreview {
+  summaryContent: string;
+  sections: { id: string; title: string; content: string }[];
+  fullContent?: string;
+  metaJson: Record<string, unknown>;
+  boundRoleCount?: number;
+}
+
+export interface DistillJobView {
+  id: string;
+  status: 'PENDING' | 'RUNNING' | 'DONE' | 'FAILED';
+  progress: number;
+  subjectName: string;
+  personSkillId: string | null;
+  targetRoleId?: string | null;
+  errorMessage: string | null;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  createdAt?: string;
 }
 
 export interface AiRole {
@@ -67,6 +106,8 @@ export interface AiRole {
   modelId: string;
   systemPrompt: string;
   enabled: boolean;
+  personSkillId?: string | null;
+  personSkillPreview?: PersonSkillPreview | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { MemberType, Message } from '@prisma/client';
 import { ChatMessage } from '../adapters/adapter.types';
+import { estimateTokens } from '../common/token.util';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** 每房间最多保留消息条数（MVP 固定值，超出删除最旧） */
@@ -9,16 +10,6 @@ const MAX_MESSAGES_PER_ROOM = 500;
 const CONTEXT_MESSAGE_COUNT = 20;
 /** 上下文 token 上限（含 system prompt），超出从最早截断 */
 const CONTEXT_TOKEN_LIMIT = 8192;
-
-/** 粗略 token 估算：中文 ≈ 1 字/token，英文 ≈ 4 字符/token，取保守值 len/2 + CJK 修正 */
-function estimateTokens(text: string): number {
-  let cjk = 0;
-  for (const ch of text) {
-    if (/[\u4e00-\u9fff\u3000-\u30ff]/.test(ch)) cjk++;
-  }
-  const ascii = text.length - cjk;
-  return cjk + Math.ceil(ascii / 4);
-}
 
 @Injectable()
 export class MessagesService {
@@ -100,6 +91,8 @@ export class MessagesService {
     roleSystemPrompt?: string;
     /** AI 角色描述 */
     roleDescription?: string;
+    /** 名人 Skill 上下文（summary + 匹配 sections） */
+    roleSkillContext?: string;
   }): Promise<ChatMessage[]> {
     const {
       roomId,
@@ -110,6 +103,7 @@ export class MessagesService {
       extraSystemPrompt,
       roleSystemPrompt,
       roleDescription,
+      roleSkillContext,
     } = params;
 
     let system = roleSystemPrompt?.trim()
@@ -117,6 +111,9 @@ export class MessagesService {
       : `你是 ${targetAiName}，正在与用户进行群聊。请直接回应，不要重复用户的问题。`;
     if (roleDescription?.trim()) {
       system += `\n\n【角色描述】${roleDescription.trim()}`;
+    }
+    if (roleSkillContext?.trim()) {
+      system += `\n\n${roleSkillContext.trim()}`;
     }
     if (extraSystemPrompt) {
       system += `\n\n【协作指引】${extraSystemPrompt}`;

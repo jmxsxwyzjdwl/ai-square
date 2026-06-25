@@ -4,8 +4,39 @@ import { useState } from 'react';
 import MarkdownContent from '@/components/MarkdownContent';
 import type { ChatMessage } from '@/lib/types';
 
+/** 根据名字稳定生成渐变色对 */
+const AVATAR_GRADIENTS = [
+  'from-blue-400 to-blue-600',
+  'from-violet-400 to-violet-600',
+  'from-emerald-400 to-emerald-600',
+  'from-orange-400 to-orange-600',
+  'from-pink-400 to-pink-600',
+  'from-cyan-400 to-cyan-600',
+  'from-amber-400 to-amber-600',
+  'from-indigo-400 to-indigo-600',
+];
+
+function getAvatarGradient(name: string) {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  return AVATAR_GRADIENTS[Math.abs(hash) % AVATAR_GRADIENTS.length];
+}
+
+function Avatar({ name, size = 'sm' }: { name: string; size?: 'sm' | 'md' }) {
+  const dim = size === 'md' ? 'h-9 w-9' : 'h-8 w-8';
+  const text = size === 'md' ? 'text-sm' : 'text-xs';
+  const initial = name.slice(0, 1).toUpperCase();
+  return (
+    <div
+      className={`flex ${dim} shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${getAvatarGradient(name)} ${text} font-bold text-white shadow-sm`}
+    >
+      {initial}
+    </div>
+  );
+}
+
 function TypingCursor() {
-  return <span className="typing-indicator ml-1 text-orange-500">▋</span>;
+  return <span className="typing-indicator ml-1 text-brand-500">▋</span>;
 }
 
 function StreamingStatus({ message }: { message: ChatMessage }) {
@@ -25,8 +56,8 @@ function StreamingStatus({ message }: { message: ChatMessage }) {
           ? '输出中…'
           : '正在输入…';
     return (
-      <span className="ml-2 inline-flex items-center gap-1.5 text-[10px] font-medium text-orange-500">
-        <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-orange-500" />
+      <span className="ml-2 inline-flex items-center gap-1.5 text-[10px] font-medium text-brand-500">
+        <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-brand-500" />
         {label}
       </span>
     );
@@ -47,18 +78,51 @@ export function ChatMessageBubble({
 
   if (mine) {
     return (
-      <MessageBubble name={message.senderName} content={message.content} mine onDelete={onDelete} />
+      <div className="msg-enter group flex items-start justify-end gap-2.5">
+        <div className="flex flex-col items-end">
+          <div className="mb-1 mr-1 text-xs font-medium text-slate-400">我</div>
+          <div className="relative max-w-[78%] rounded-2xl rounded-tr-md bg-gradient-to-br from-brand-500 to-brand-600 px-4 py-3 text-white shadow-md shadow-brand-500/15">
+            {onDelete && (
+              <button
+                type="button"
+                className="absolute -left-2 -top-2 hidden h-6 w-6 items-center justify-center rounded-full border border-slate-200 bg-white text-xs text-slate-400 shadow-sm hover:border-red-200 hover:text-red-500 group-hover:flex"
+                title="删除此消息"
+                onClick={onDelete}
+              >
+                ×
+              </button>
+            )}
+            <MarkdownContent content={message.content} variant="light" />
+          </div>
+        </div>
+        <Avatar name="我" />
+      </div>
     );
   }
 
   if (!isLive) {
     return (
-      <MessageBubble
-        name={message.senderName}
-        content={message.content}
-        mine={false}
-        onDelete={onDelete}
-      />
+      <div className="msg-enter group flex items-start gap-2.5">
+        <Avatar name={message.senderName} />
+        <div className="flex flex-col items-start">
+          <div className="mb-1 ml-1 flex items-center text-xs font-medium text-slate-500">
+            {message.senderName}
+          </div>
+          <div className="relative max-w-[78%] rounded-2xl rounded-tl-md border border-slate-100 bg-white px-4 py-3 text-slate-800 shadow-sm">
+            {onDelete && (
+              <button
+                type="button"
+                className="absolute -right-2 -top-2 hidden h-6 w-6 items-center justify-center rounded-full border border-slate-200 bg-white text-xs text-slate-400 shadow-sm hover:border-red-200 hover:text-red-500 group-hover:flex"
+                title="删除此消息"
+                onClick={onDelete}
+              >
+                ×
+              </button>
+            )}
+            <MarkdownContent content={message.content} variant="dark" />
+          </div>
+        </div>
+      </div>
     );
   }
 
@@ -79,99 +143,73 @@ function LiveAiMessageBubble({
 
   if (message.isError) {
     return (
-      <AiShell name={message.senderName} status={<StreamingStatus message={message} />} onDelete={onDelete}>
-        <p className="text-sm text-red-600">{message.errorMsg ?? '调用失败'}</p>
-      </AiShell>
+      <div className="msg-enter group flex items-start gap-2.5">
+        <Avatar name={message.senderName} />
+        <AiShell name={message.senderName} status={<StreamingStatus message={message} />} onDelete={onDelete}>
+          <p className="text-sm text-red-600">{message.errorMsg ?? '调用失败'}</p>
+        </AiShell>
+      </div>
     );
   }
 
   return (
-    <AiShell name={message.senderName} status={<StreamingStatus message={message} />} onDelete={onDelete}>
-      {hasThinking && (
-        <div className="mb-3 rounded-xl border border-violet-100 bg-violet-50/60">
-          <button
-            type="button"
-            className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-medium text-violet-700"
-            onClick={() => setThinkingOpen((v) => !v)}
-          >
-            <span>深度思考</span>
-            <span className="text-violet-400">{thinkingOpen ? '收起' : '展开'}</span>
-          </button>
-          {thinkingOpen && (
-            <div className="max-h-64 overflow-y-auto border-t border-violet-100 px-3 py-2 text-xs leading-relaxed text-violet-900/80 whitespace-pre-wrap">
-              {message.thinking}
-              {isStreaming && !hasContent && <TypingCursor />}
-            </div>
-          )}
-        </div>
-      )}
-
-      {hasContent ? (
-        <div className="leading-relaxed text-slate-800">
-          <MarkdownContent content={message.content} variant="dark" />
-          {isStreaming && <TypingCursor />}
-        </div>
-      ) : (
-        !hasThinking &&
-        (message.isStreaming || message.isQueued) && (
-          <div className="flex items-center gap-2 text-sm text-slate-400">
-            {message.isQueued ? (
-              <>
-                <span className="inline-block h-1.5 w-1.5 rounded-full bg-slate-300" />
-                等待发言…
-              </>
-            ) : (
-              <>
-                <span className="inline-flex gap-1">
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:0ms]" />
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:150ms]" />
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:300ms]" />
-                </span>
-                正在输入…
-              </>
+    <div className="msg-enter group flex items-start gap-2.5">
+      <Avatar name={message.senderName} />
+      <AiShell name={message.senderName} status={<StreamingStatus message={message} />} onDelete={onDelete}>
+        {hasThinking && (
+          <div className="mb-3 rounded-xl border border-violet-100 bg-violet-50/50">
+            <button
+              type="button"
+              className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-medium text-violet-700"
+              onClick={() => setThinkingOpen((v) => !v)}
+            >
+              <span className="flex items-center gap-1.5">
+                <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 18v-5.25m0 0a6.01 6.01 0 001.5-.189m-1.5.189a6.01 6.01 0 01-1.5-.189m3.75 7.478a12.06 12.06 0 01-4.5 0m3.75 2.383a14.406 14.406 0 01-3 0M14.25 18v-.192c0-.983.658-1.823 1.508-2.316a7.5 7.5 0 10-7.517 0c.85.493 1.509 1.333 1.509 2.316V18" />
+                </svg>
+                深度思考
+              </span>
+              <span className="text-violet-400">{thinkingOpen ? '收起' : '展开'}</span>
+            </button>
+            {thinkingOpen && (
+              <div className="max-h-64 overflow-y-auto border-t border-violet-100 px-3 py-2 text-xs leading-relaxed text-violet-900/70 whitespace-pre-wrap">
+                {message.thinking}
+                {isStreaming && !hasContent && <TypingCursor />}
+              </div>
             )}
           </div>
-        )
-      )}
-
-      {message.isCancelled && <p className="mt-2 text-xs text-slate-400">已停止生成</p>}
-    </AiShell>
-  );
-}
-
-export function MessageBubble({
-  name,
-  content,
-  mine,
-  muted,
-  onDelete,
-}: {
-  name: string;
-  content: string;
-  mine: boolean;
-  muted?: boolean;
-  onDelete?: () => void;
-}) {
-  return (
-    <div className={`group flex ${mine ? 'justify-end' : 'justify-start'}`}>
-      <div
-        className={`relative max-w-[78%] rounded-2xl px-4 py-3 ${mine ? 'bg-brand-600 text-white' : 'bg-white text-slate-800 shadow-sm'} ${muted ? 'opacity-75' : ''}`}
-      >
-        {onDelete && (
-          <button
-            type="button"
-            className={`absolute -top-2 ${mine ? '-left-2' : '-right-2'} hidden h-6 w-6 items-center justify-center rounded-full border border-slate-200 bg-white text-xs text-slate-400 shadow-sm hover:border-red-200 hover:text-red-500 group-hover:flex`}
-            title="删除此消息"
-            onClick={onDelete}
-          >
-            ×
-          </button>
         )}
-        <div className={`mb-1 text-xs font-semibold ${mine ? 'text-brand-100' : 'text-slate-500'}`}>
-          {mine ? '我' : name}
-        </div>
-        <MarkdownContent content={content} variant={mine ? 'light' : 'dark'} />
-      </div>
+
+        {hasContent ? (
+          <div className="leading-relaxed text-slate-800">
+            <MarkdownContent content={message.content} variant="dark" />
+            {isStreaming && <TypingCursor />}
+          </div>
+        ) : (
+          !hasThinking &&
+          (message.isStreaming || message.isQueued) && (
+            <div className="flex items-center gap-2 text-sm text-slate-400">
+              {message.isQueued ? (
+                <>
+                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-slate-300" />
+                  等待发言…
+                </>
+              ) : (
+                <>
+                  <span className="inline-flex gap-1">
+                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:0ms]" />
+                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:150ms]" />
+                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:300ms]" />
+                  </span>
+                  正在输入…
+                </>
+              )}
+            </div>
+          )
+        )}
+
+        {message.isCancelled && <p className="mt-2 text-xs text-slate-400">已停止生成</p>}
+      </AiShell>
     </div>
   );
 }
@@ -188,8 +226,12 @@ function AiShell({
   onDelete?: () => void;
 }) {
   return (
-    <div className="group flex justify-start">
-      <div className="relative max-w-[78%] rounded-2xl bg-white px-4 py-3 text-slate-800 shadow-sm">
+    <div className="flex flex-col items-start">
+      <div className="mb-1 ml-1 flex items-center text-xs font-medium text-slate-500">
+        <span>{name}</span>
+        {status}
+      </div>
+      <div className="relative max-w-[78%] rounded-2xl rounded-tl-md border border-slate-100 bg-white px-4 py-3 text-slate-800 shadow-sm">
         {onDelete && (
           <button
             type="button"
@@ -200,10 +242,6 @@ function AiShell({
             ×
           </button>
         )}
-        <div className="mb-1 flex items-center text-xs font-semibold text-slate-500">
-          <span>{name}</span>
-          {status}
-        </div>
         {children}
       </div>
     </div>

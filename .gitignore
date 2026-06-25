@@ -10,8 +10,9 @@ build/
 # Environment & secrets（保留 .env.example 作为模板）
 .env
 .env.*
+.qoder
 !.env.example
-
+huashu-nvwa
 # Logs
 logs/
 *.log

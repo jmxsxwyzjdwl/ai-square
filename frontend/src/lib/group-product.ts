@@ -124,7 +124,7 @@ export function getExpertWorkflowTemplate(id: string | null | undefined): Expert
   return expertWorkflowTemplates.find((t) => t.id === id) ?? null;
 }
 
-export type AppSettingsSection = 'general' | 'providers' | 'roles';
+export type AppSettingsSection = 'providers' | 'roles';
 
 export function groupTypeToSettingsSection(type: GroupType): AppSettingsSection {
   return type === 'ROLE' ? 'roles' : 'providers';

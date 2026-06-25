@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { AuthApi, RoomApi, getToken } from '@/lib/api';
+import { AuthApi, RoomApi, getToken, clearTokens } from '@/lib/api';
 import type { MeInfo, Room } from '@/lib/types';
 
 interface WorkspaceContextValue {
@@ -24,11 +24,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!getToken()) return;
+    if (!getToken()) {
+      setLoading(false);
+      return;
+    }
     Promise.all([AuthApi.me(), RoomApi.list()])
       .then(([user, list]) => {
         setMe(user);
         setRooms(list);
+      })
+      .catch(() => {
+        clearTokens();
       })
       .finally(() => setLoading(false));
   }, []);

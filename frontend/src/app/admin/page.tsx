@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import AppShell from '@/components/AppShell';
+import Select from '@/components/Select';
 import { AdminApi } from '@/lib/api';
 import { confirm } from '@/lib/feedback';
 import type { AdminPlatformModel, AdminUser, Plan, UsageLog } from '@/lib/types';
@@ -359,18 +360,28 @@ function PlatformModelForm({
       <div className="mt-4 grid grid-cols-2 gap-3">
         <label className="block text-sm text-slate-600">
           Provider
-          <select className="input mt-2" value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })}>
-            <option value="OPENAI_COMPATIBLE">openai-compatible</option>
-            <option value="ANTHROPIC">anthropic</option>
-            <option value="CUSTOM_TEMPLATE">custom-template</option>
-          </select>
+          <Select
+            className="mt-2"
+            value={form.provider}
+            onChange={(v) => setForm({ ...form, provider: v })}
+            options={[
+              { value: 'OPENAI_COMPATIBLE', label: 'openai-compatible' },
+              { value: 'ANTHROPIC', label: 'anthropic' },
+              { value: 'CUSTOM_TEMPLATE', label: 'custom-template' },
+            ]}
+          />
         </label>
         <label className="block text-sm text-slate-600">
           分类
-          <select className="input mt-2" value={form.tier} onChange={(e) => setForm({ ...form, tier: e.target.value })}>
-            <option value="NORMAL">普通模型</option>
-            <option value="ADVANCED">高级模型</option>
-          </select>
+          <Select
+            className="mt-2"
+            value={form.tier}
+            onChange={(v) => setForm({ ...form, tier: v })}
+            options={[
+              { value: 'NORMAL', label: '普通模型' },
+              { value: 'ADVANCED', label: '高级模型' },
+            ]}
+          />
         </label>
       </div>
       <label className="mt-4 block text-sm text-slate-600">

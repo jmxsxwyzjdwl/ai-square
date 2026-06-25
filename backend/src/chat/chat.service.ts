@@ -7,6 +7,7 @@ import { decryptSecret } from '../common/crypto.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { QuotaService } from '../quota/quota.service';
 import { RedisService } from '../redis/redis.service';
+import { SkillContextBuilder } from '../person-skills/skill-context.builder';
 import { MessagesService } from '../rooms/messages.service';
 import { MENTION_ALL_KEYWORD, RoomsService } from '../rooms/rooms.service';
 import { SendChatDto } from './dto/chat.dto';
@@ -37,6 +38,7 @@ export class ChatService {
     private readonly quota: QuotaService,
     private readonly aiStream: AiStreamService,
     private readonly redis: RedisService,
+    private readonly skillContextBuilder: SkillContextBuilder,
   ) {}
 
   /**
@@ -99,8 +101,16 @@ export class ChatService {
     const sequential =
       room.speechMode === SpeechMode.ROUND_ROBIN && !dto.mentionAll;
 
+    // 轮流发言不展示「深度思考」过程，只保留正文打字效果
+    const scopedEmit: SseEmit = sequential
+      ? (event, data) => {
+          if (event !== 'ai_thinking_delta') emit(event, data);
+        }
+      : emit;
+
     if (sequential) {
-      // 轮流发言：按顺序接力，前一位回复入库后再传给下一位
+      // 轮流发言：按顺序接力，前一位回复入库后再传给下一位，
+      // 下一位会拿到包含前一位回复的完整上下文
       const priorInTurn: { aiName: string; content: string }[] = [];
       for (const target of targets) {
         if (clientAbort.aborted) break;
@@ -110,9 +120,10 @@ export class ChatService {
           target,
           referenced,
           coordinatorPrompt,
-          emit,
+          scopedEmit,
           clientAbort,
           priorInTurn,
+          dto.content,
         );
         if (reply) priorInTurn.push({ aiName: target.member.displayName, content: reply });
       }
@@ -120,7 +131,7 @@ export class ChatService {
       // 全员圆桌 / 显式 @全部AI：并行调度（上限 3 路）
       await this.runWithConcurrency(
         targets.map((t) =>
-          () => this.invokeAi(userId, roomId, t, referenced, coordinatorPrompt, emit, clientAbort, []),
+          () => this.invokeAi(userId, roomId, t, referenced, coordinatorPrompt, scopedEmit, clientAbort, [], dto.content),
         ),
         MAX_PARALLEL_STREAMS,
       );
@@ -231,6 +242,7 @@ export class ChatService {
     emit: SseEmit,
     clientAbort: AbortSignal,
     roundRobinPriorReplies: { aiName: string; content: string }[],
+    userMessageContent: string,
   ): Promise<string | null> {
     const { member } = target;
     const key = member.id; // 前端按 memberId 区分气泡
@@ -250,6 +262,7 @@ export class ChatService {
       let platformModelId: string | undefined;
       let roleSystemPrompt: string | undefined;
       let roleDescription: string | undefined;
+      let roleSkillContext: string | undefined;
       let usageModelType = member.memberType;
 
       if (member.memberType === MemberType.PLATFORM_AI) {
@@ -297,7 +310,7 @@ export class ChatService {
       } else if (member.memberType === MemberType.AI_ROLE) {
         const role = await this.prisma.aiRole.findFirst({
           where: { id: member.memberId, userId, enabled: true },
-          include: { provider: true },
+          include: { provider: true, personSkill: true },
         });
         if (!role) {
           emit('ai_error', { memberId: key, name: member.displayName, message: 'AI 角色不存在或已停用' });
@@ -321,6 +334,17 @@ export class ChatService {
         }
         roleSystemPrompt = role.systemPrompt || undefined;
         roleDescription = role.description || undefined;
+        if (role.personSkill && role.personSkill.status === 'ACTIVE') {
+          let triggerText = userMessageContent.trim();
+          if (!triggerText) {
+            const lastUser = await this.prisma.message.findFirst({
+              where: { roomId, senderType: MemberType.USER },
+              orderBy: { createdAt: 'desc' },
+            });
+            triggerText = lastUser?.content ?? '';
+          }
+          roleSkillContext = this.skillContextBuilder.build(role.personSkill, triggerText);
+        }
         usageModelType = MemberType.PRIVATE_AI;
         provider = {
           providerType: 'OPENAI_COMPATIBLE',
@@ -373,6 +397,7 @@ export class ChatService {
         extraSystemPrompt: coordinatorPrompt,
         roleSystemPrompt,
         roleDescription,
+        roleSkillContext,
       });
 
       const fullText = await this.aiStream.stream(

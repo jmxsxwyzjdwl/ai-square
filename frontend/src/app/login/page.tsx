@@ -12,8 +12,8 @@ const PRESET_ACCOUNTS = [
 
 export default function LoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState(PRESET_ACCOUNTS[0].email);
-  const [password, setPassword] = useState(PRESET_ACCOUNTS[0].password);
+  const [email, setEmail] = useState<string>(PRESET_ACCOUNTS[0].email);
+  const [password, setPassword] = useState<string>(PRESET_ACCOUNTS[0].password);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -76,7 +76,7 @@ export default function LoginPage() {
 
         {error && <div className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-600">{error}</div>}
 
-        <button className="btn-primary mt-6 w-full" disabled={loading}>
+        <button type="submit" className="btn-primary mt-6 w-full" disabled={loading}>
           {loading ? '登录中...' : '登录'}
         </button>
 

@@ -1,10 +1,14 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AiRole, ModelProvider } from '@prisma/client';
+import { AiRole, ModelProvider, PersonSkill, PersonSkillStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ModelProvidersService } from '../model-providers/model-providers.service';
-import { CreateAiRoleDto, UpdateAiRoleDto } from './dto/ai-role.dto';
+import { PersonSkillSectionsDoc } from '../person-skills/person-skill.types';
+import { CreateAiRoleDto, UpdateAiRoleDto, BindPersonSkillDto } from './dto/ai-role.dto';
 
-type AiRoleWithProvider = AiRole & { provider: ModelProvider };
+type AiRoleWithRelations = AiRole & {
+  provider: ModelProvider;
+  personSkill?: PersonSkill | null;
+};
 
 @Injectable()
 export class AiRolesService {
@@ -24,7 +28,20 @@ export class AiRolesService {
     }
   }
 
-  private toView(role: AiRoleWithProvider) {
+  private toView(role: AiRoleWithRelations) {
+    const preview = role.personSkill
+      ? {
+          id: role.personSkill.id,
+          subjectName: role.personSkill.subjectName,
+          title: role.personSkill.title,
+          summarySnippet: role.personSkill.summaryContent.slice(0, 120),
+          sectionTitles: (role.personSkill.sectionsJson as unknown as PersonSkillSectionsDoc).sections.map(
+            (s) => s.title,
+          ),
+          distilledAt: role.personSkill.distilledAt.toISOString(),
+        }
+      : null;
+
     return {
       id: role.id,
       name: role.name,
@@ -35,6 +52,8 @@ export class AiRolesService {
       modelId: role.modelId,
       systemPrompt: role.systemPrompt,
       enabled: role.enabled,
+      personSkillId: role.personSkillId,
+      personSkillPreview: preview,
       createdAt: role.createdAt,
       updatedAt: role.updatedAt,
     };
@@ -43,7 +62,7 @@ export class AiRolesService {
   async list(userId: string) {
     const items = await this.prisma.aiRole.findMany({
       where: { userId },
-      include: { provider: true },
+      include: { provider: true, personSkill: true },
       orderBy: { createdAt: 'desc' },
     });
     return items.map((r) => this.toView(r));
@@ -69,7 +88,7 @@ export class AiRolesService {
         systemPrompt: dto.systemPrompt?.trim() ?? '',
         enabled: dto.enabled ?? true,
       },
-      include: { provider: true },
+      include: { provider: true, personSkill: true },
     });
     return this.toView(role);
   }
@@ -103,7 +122,7 @@ export class AiRolesService {
         systemPrompt: dto.systemPrompt !== undefined ? dto.systemPrompt.trim() : undefined,
         enabled: dto.enabled,
       },
-      include: { provider: true },
+      include: { provider: true, personSkill: true },
     });
     return this.toView(role);
   }
@@ -120,12 +139,41 @@ export class AiRolesService {
     return { ok: true };
   }
 
-  async ensureOwned(userId: string, id: string): Promise<AiRoleWithProvider> {
+  async ensureOwned(userId: string, id: string): Promise<AiRoleWithRelations> {
     const role = await this.prisma.aiRole.findFirst({
       where: { id, userId },
-      include: { provider: true },
+      include: { provider: true, personSkill: true },
     });
     if (!role) throw new NotFoundException('AI 角色不存在');
     return role;
+  }
+
+  async bindPersonSkill(userId: string, roleId: string, dto: BindPersonSkillDto) {
+    await this.ensureOwned(userId, roleId);
+
+    if (dto.personSkillId === null || dto.personSkillId === undefined) {
+      const role = await this.prisma.aiRole.update({
+        where: { id: roleId },
+        data: { personSkillId: null },
+        include: { provider: true, personSkill: true },
+      });
+      return this.toView(role);
+    }
+
+    const skill = await this.prisma.personSkill.findFirst({
+      where: {
+        id: dto.personSkillId,
+        userId,
+        status: PersonSkillStatus.ACTIVE,
+      },
+    });
+    if (!skill) throw new NotFoundException('Person Skill 不存在');
+
+    const role = await this.prisma.aiRole.update({
+      where: { id: roleId },
+      data: { personSkillId: dto.personSkillId },
+      include: { provider: true, personSkill: true },
+    });
+    return this.toView(role);
   }
 }

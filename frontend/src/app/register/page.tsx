@@ -54,7 +54,7 @@ export default function RegisterPage() {
 
         {error && <div className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-600">{error}</div>}
 
-        <button className="btn-primary mt-6 w-full" disabled={loading}>
+        <button type="submit" className="btn-primary mt-6 w-full" disabled={loading}>
           {loading ? '注册中...' : '注册并进入聊天室'}
         </button>
 

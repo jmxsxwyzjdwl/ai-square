@@ -9,6 +9,9 @@ import type {
   PrivateModel,
   ModelProvider,
   AiRole,
+  DistillJobView,
+  PersonSkillDetail,
+  PersonSkillPreview,
   Room,
   RoomDetail,
   UsageLog,
@@ -133,14 +136,37 @@ export const ModelProviderApi = {
     apiBaseUrl: string;
     apiKey: string;
     modelIds: string[];
+    description?: string;
+    enabled?: boolean;
+    temperature?: number;
+    topP?: number;
+    topK?: number;
+    maxTokens?: number;
+    frequencyPenalty?: number;
+    presencePenalty?: number;
+    customParams?: Record<string, unknown>;
   }) => api<ModelProvider>('/api/model-providers', { method: 'POST', body: JSON.stringify(body) }),
   update: (id: string, body: Partial<{
     vendorName: string;
     apiBaseUrl: string;
     apiKey: string;
     modelIds: string[];
+    description?: string;
+    enabled?: boolean;
+    temperature?: number;
+    topP?: number;
+    topK?: number;
+    maxTokens?: number;
+    frequencyPenalty?: number;
+    presencePenalty?: number;
+    customParams?: Record<string, unknown>;
   }>) => api<ModelProvider>(`/api/model-providers/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   remove: (id: string) => api<{ ok: true }>(`/api/model-providers/${id}`, { method: 'DELETE' }),
+  testConnection: (id: string, body: { apiBaseUrl: string; apiKey: string; modelId: string }) =>
+    api<{ success: boolean; status: number; message: string }>(
+      `/api/model-providers/${id}/test-connection`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
 };
 
 export const AiRoleApi = {
@@ -164,6 +190,30 @@ export const AiRoleApi = {
     enabled: boolean;
   }>) => api<AiRole>(`/api/ai-roles/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   remove: (id: string) => api<{ ok: true }>(`/api/ai-roles/${id}`, { method: 'DELETE' }),
+  bindPersonSkill: (id: string, personSkillId: string | null) =>
+    api<AiRole>(`/api/ai-roles/${id}/person-skill`, {
+      method: 'PATCH',
+      body: JSON.stringify({ personSkillId }),
+    }),
+};
+
+export const PersonSkillApi = {
+  list: () => api<PersonSkillPreview[]>('/api/person-skills'),
+  detail: (id: string, includeFull?: boolean) =>
+    api<PersonSkillDetail>(`/api/person-skills/${id}${includeFull ? '?includeFull=1' : ''}`),
+  remove: (id: string) => api<{ ok: true }>(`/api/person-skills/${id}`, { method: 'DELETE' }),
+  distill: (body: {
+    subjectName: string;
+    targetRoleId?: string;
+    providerId?: string;
+    modelId?: string;
+    options?: { locale?: string; depth?: string };
+  }) =>
+    api<{ jobId: string; status: string; subjectName: string }>('/api/person-skills/distill', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  job: (jobId: string) => api<DistillJobView>(`/api/person-skills/jobs/${jobId}`),
 };
 
 export const RoomApi = {

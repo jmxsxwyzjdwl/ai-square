@@ -14,6 +14,7 @@ import { HealthController } from './health/health.controller';
 import { PrismaModule } from './prisma/prisma.module';
 import { ModelProvidersModule } from './model-providers/model-providers.module';
 import { AiRolesModule } from './ai-roles/ai-roles.module';
+import { PersonSkillsModule } from './person-skills/person-skills.module';
 import { PrivateModelsModule } from './private-models/private-models.module';
 import { QuotaModule } from './quota/quota.module';
 import { RedisModule } from './redis/redis.module';
@@ -31,6 +32,7 @@ import { RoomsModule } from './rooms/rooms.module';
     PrivateModelsModule,
     ModelProvidersModule,
     AiRolesModule,
+    PersonSkillsModule,
     RoomsModule,
     ChatModule,
     AdminModule,

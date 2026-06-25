@@ -122,4 +122,13 @@ export class AiStreamService {
       externalSignal?.removeEventListener('abort', onExternalAbort);
     }
   }
+
+  /** 非流式调用：收集完整回复文本（蒸馏等离线任务使用） */
+  async complete(
+    provider: ProviderType,
+    config: AdapterConfig,
+    messages: ChatMessage[],
+  ): Promise<string> {
+    return this.stream(provider, config, messages, { onDelta: () => {} });
+  }
 }

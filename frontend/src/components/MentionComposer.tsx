@@ -68,15 +68,15 @@ export default function MentionComposer({
     }
   }
 
-  const canSend = mentionTags.length > 0 && !sending;
+  const canSend = (text.trim().length > 0 || mentionTags.length > 0) && !sending;
 
   return (
     <div>
       {showMention && (
-        <div className="mb-2 flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+        <div className="mb-2 flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white/90 p-3 shadow-sm backdrop-blur">
           <button
             type="button"
-            className="rounded-full bg-brand-50 px-3 py-1 text-sm text-brand-700 hover:bg-brand-100"
+            className="rounded-full bg-gradient-to-r from-brand-500 to-brand-600 px-3 py-1 text-sm font-medium text-white shadow-sm transition hover:from-brand-600 hover:to-brand-700"
             onClick={() => insertMention(ALL_AI)}
           >
             @{ALL_AI}
@@ -85,7 +85,7 @@ export default function MentionComposer({
             <button
               key={name}
               type="button"
-              className="rounded-full bg-white px-3 py-1 text-sm text-slate-700 shadow-sm hover:bg-slate-50"
+              className="rounded-full bg-slate-100 px-3 py-1 text-sm text-slate-600 transition hover:bg-slate-200"
               onClick={() => insertMention(name)}
             >
               @{name}
@@ -96,7 +96,7 @@ export default function MentionComposer({
 
       <div className="flex gap-3">
         <div
-          className="input flex min-h-[52px] flex-1 flex-wrap items-center gap-1.5 py-2"
+          className="flex min-h-[52px] flex-1 cursor-text flex-wrap items-center gap-1.5 rounded-2xl border border-slate-200 bg-white/90 py-2 pl-4 pr-2 shadow-sm backdrop-blur transition focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-100"
           onClick={() => inputRef.current?.focus()}
         >
           {mentionTags.map((name) => (
@@ -108,7 +108,7 @@ export default function MentionComposer({
               @{name}
               <button
                 type="button"
-                className="ml-0.5 rounded p-0.5 text-brand-400 hover:bg-brand-100 hover:text-red-500"
+                className="ml-0.5 rounded p-0.5 text-brand-500 transition hover:bg-brand-100 hover:text-red-500"
                 aria-label={`移除 ${name}`}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -132,7 +132,12 @@ export default function MentionComposer({
           />
         </div>
         <button type="submit" className="btn-primary self-end" disabled={!canSend}>
-          发送
+          <span className="flex items-center gap-1.5">
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 12L3.75 14.25M6 12L3.75 9.75M6 12h6m6 0l2.25 2.25M18 12l2.25-2.25M18 12h-6m0 0v6m0-6V6" />
+            </svg>
+            发送
+          </span>
         </button>
       </div>
     </div>
