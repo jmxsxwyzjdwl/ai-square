@@ -94,9 +94,9 @@ export default function MentionComposer({
         </div>
       )}
 
-      <div className="flex gap-3">
+      <div className="rounded-[26px] bg-white/90 p-2 shadow-xl shadow-indigo-100/70 ring-1 ring-white backdrop-blur">
         <div
-          className="flex min-h-[52px] flex-1 cursor-text flex-wrap items-center gap-1.5 rounded-2xl border border-slate-200 bg-white/90 py-2 pl-4 pr-2 shadow-sm backdrop-blur transition focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-100"
+          className="flex min-h-[54px] cursor-text flex-wrap items-center gap-1.5 rounded-2xl bg-slate-50/80 py-2 pl-4 pr-2 transition focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-100"
           onClick={() => inputRef.current?.focus()}
         >
           {mentionTags.map((name) => (
@@ -131,14 +131,24 @@ export default function MentionComposer({
             disabled={sending}
           />
         </div>
-        <button type="submit" className="btn-primary self-end" disabled={!canSend}>
-          <span className="flex items-center gap-1.5">
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 12L3.75 14.25M6 12L3.75 9.75M6 12h6m6 0l2.25 2.25M18 12l2.25-2.25M18 12h-6m0 0v6m0-6V6" />
+        <div className="flex items-center justify-between gap-3 px-2 pb-1 pt-2">
+          <div className="flex items-center gap-4 text-xs font-medium text-slate-400">
+            <button type="button" className="transition hover:text-brand-600">图片</button>
+            <button type="button" className="transition hover:text-brand-600">文件</button>
+            <button type="button" className="transition hover:text-brand-600">表情</button>
+            <button type="button" className="transition hover:text-brand-600">代码</button>
+          </div>
+          <button
+            type="submit"
+            className="flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-brand-500 to-violet-500 text-white shadow-lg shadow-brand-500/30 transition hover:scale-105 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
+            disabled={!canSend}
+            aria-label="发送"
+          >
+            <svg className="h-5 w-5 -rotate-45" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14m0 0l-6-6m6 6l-6 6" />
             </svg>
-            发送
-          </span>
-        </button>
+          </button>
+        </div>
       </div>
     </div>
   );

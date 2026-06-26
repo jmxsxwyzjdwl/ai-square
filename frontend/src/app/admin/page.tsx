@@ -50,7 +50,7 @@ export default function AdminPage() {
 
   return (
     <AppShell>
-      <main className="mx-auto max-w-7xl space-y-8 p-8">
+      <main className="mx-auto h-full max-w-7xl space-y-8 overflow-y-auto p-8">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">管理后台</h1>
           <p className="mt-1 text-slate-500">MVP 后台：套餐配置、平台模型、用户与调用日志。</p>

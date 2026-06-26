@@ -81,7 +81,10 @@ export default function TagMultiSelect({
             setOpen(true);
           }}
           onFocus={() => setOpen(true)}
-          onBlur={() => setTimeout(() => setOpen(false), 150)}
+          onBlur={() => {
+            if (input.trim()) addTag(input);
+            setTimeout(() => setOpen(false), 150);
+          }}
           onKeyDown={onKeyDown}
         />
         <span className="shrink-0 text-slate-400">⌕</span>

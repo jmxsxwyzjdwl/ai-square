@@ -891,6 +891,19 @@ export default function AppSettingsModal({
                   </button>
                 ))}
               </div>
+              <div className="mt-3 flex items-center gap-2">
+                <span className="shrink-0 text-xs text-slate-400">或图片 URL</span>
+                <input
+                  className="input flex-1 text-sm"
+                  placeholder="https://example.com/avatar.png"
+                  value={roleForm.avatar.startsWith('http') ? roleForm.avatar : ''}
+                  onChange={(e) => setRoleForm({ ...roleForm, avatar: e.target.value })}
+                />
+                {roleForm.avatar.startsWith('http') && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={roleForm.avatar} alt="预览" className="h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-brand-200" />
+                )}
+              </div>
             </label>
 
             <label className="block text-sm text-slate-600">

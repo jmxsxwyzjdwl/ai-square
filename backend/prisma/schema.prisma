@@ -60,6 +60,7 @@ enum SpeechMode {
   SMART // 智能点名：按消息内容选最相关角色
   ROUND_ROBIN // 轮流发言
   ALL // 全员圆桌
+  AUTONOMOUS // 自主对话：AI 之间自由对话、互相 @提及，自主推动话题
 }
 
 enum PersonSkillStatus {
@@ -324,6 +325,8 @@ model ChatRoom {
   roundRobinIndex    Int         @default(0) @map("round_robin_index")
   /// 导演模式：指定裁判成员 ID（RoomMember.id），裁判先回复，再根据其回复中的 @提及 触发对应 AI
   directorMemberId   String?     @map("director_member_id")
+  /// 自主对话模式配置（maxRounds / maxTokens / maxDurationSec 等）
+  autoConfig         Json?       @map("auto_config")
   createdAt          DateTime    @default(now()) @map("created_at")
   updatedAt          DateTime    @updatedAt @map("updated_at")
 

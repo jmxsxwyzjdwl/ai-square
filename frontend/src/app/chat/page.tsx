@@ -2,6 +2,7 @@
 
 import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import AiSquareMascot from '@/components/AiSquareMascot';
 import AppShell from '@/components/AppShell';
 import CreateGroupWizard from '@/components/CreateGroupWizard';
 import { ChatMessageBubble } from '@/components/StreamingMessageBubble';
@@ -73,6 +74,12 @@ function buildQueuedAiMessage(
     createdAt: new Date().toISOString(),
     isQueued: true,
   };
+}
+
+function memberBadge(member: RoomMember) {
+  if (member.memberType === 'USER') return '我';
+  if (member.iconUrl && !member.iconUrl.startsWith('http')) return member.iconUrl;
+  return member.displayName.slice(0, 1).toUpperCase();
 }
 
 export default function ChatPage() {
@@ -562,37 +569,39 @@ function ChatRoomPage() {
   return (
     <>
       <AppShell onCreateGroup={() => setWizardOpen(true)} activeRoomId={roomId}>
-        <div className="flex h-full min-h-0 flex-col">
-          <header className="border-b border-slate-200/70 bg-white/60 px-6 py-4 backdrop-blur-xl">
+        <div className="flex h-full min-h-0 flex-col bg-[radial-gradient(circle_at_30%_0%,rgba(255,255,255,0.95),transparent_38%),linear-gradient(180deg,#F4F6FF_0%,#EEF2FF_100%)]">
+          <header className="border-b border-white/70 bg-white/55 px-7 py-5 backdrop-blur-2xl">
             <div className="flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2.5">
-                  <h1 className="truncate text-xl font-bold tracking-tight text-slate-900">{detail?.name ?? '群聊'}</h1>
-                  {typeMeta && (
-                    <span className="shrink-0 rounded-lg bg-orange-50 px-2 py-0.5 text-xs font-medium text-orange-600">
-                      {typeMeta.shortLabel}
-                    </span>
-                  )}
-                  {detail && (
-                    <span className="shrink-0 rounded-lg bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-600">
-                      {getSpeechModeLabel(detail.speechMode)}
-                    </span>
-                  )}
+              <div className="flex min-w-0 items-center gap-4">
+                <AiSquareMascot compact className="h-16 w-16 shrink-0 drop-shadow-lg" />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2.5">
+                    <h1 className="truncate text-2xl font-black tracking-tight text-slate-950">{detail?.name ?? '群聊'}</h1>
+                    {typeMeta && (
+                      <span className="shrink-0 rounded-full bg-orange-50 px-2.5 py-1 text-xs font-bold text-orange-500">
+                        {typeMeta.shortLabel}
+                      </span>
+                    )}
+                    {detail && (
+                      <span className="shrink-0 rounded-full bg-brand-50 px-2.5 py-1 text-xs font-bold text-brand-600">
+                        {getSpeechModeLabel(detail.speechMode)}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1.5 truncate text-sm font-medium text-slate-400">
+                    {detail ? speechModeHint(detail.speechMode) : '加载中...'}
+                    {workflow && ` · 协作：${workflow.label}`}
+                  </p>
                 </div>
-                <p className="mt-1.5 truncate text-sm text-slate-400">
-                  {detail ? speechModeHint(detail.speechMode) : '加载中...'}
-                  {workflow && ` · 协作：${workflow.label}`}
-                </p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
+                <button type="button" className="rounded-full bg-white/80 p-3 text-slate-500 shadow-sm ring-1 ring-slate-100 transition hover:text-brand-600" title="通知">
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a3 3 0 11-5.714 0" />
+                  </svg>
+                </button>
                 <button type="button" className="btn-secondary" onClick={() => setSettingsOpen(true)}>
-                  <span className="flex items-center gap-1.5">
-                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 010 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 010-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281z" />
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                    </svg>
-                    群聊设置
-                  </span>
+                  群聊设置
                 </button>
                 {sending ? (
                   <button className="btn-secondary border-orange-200 text-orange-600 hover:bg-orange-50" onClick={() => abortRef.current?.abort()}>
@@ -609,61 +618,140 @@ function ChatRoomPage() {
                 )}
               </div>
             </div>
-
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              {detail?.members.map((member) => (
-                <span
-                  key={member.id}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm transition-colors ${
-                    member.memberType === 'USER'
-                      ? 'bg-brand-50 text-brand-600'
-                      : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200/80'
-                  }`}
-                >
-                  {member.memberType === 'USER' ? '我' : member.iconUrl && !member.iconUrl.startsWith('http') ? `${member.iconUrl} ${member.displayName}` : member.displayName}
-                  {member.memberType !== 'USER' && (
-                    <button className="text-slate-300 transition hover:text-red-500" onClick={() => removeMember(member.id)}>
-                      ×
-                    </button>
-                  )}
-                </span>
-              ))}
-            </div>
           </header>
 
-          <div className="grid min-h-0 flex-1 grid-cols-1">
-            <main ref={scrollContainerRef} className="min-h-0 overflow-y-auto bg-gradient-to-b from-slate-50/50 to-slate-100/30 px-6 py-6">
-              {notice && <div className="mx-auto mb-4 max-w-4xl rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-sm text-amber-700 backdrop-blur">{notice}</div>}
-              <div className="mx-auto max-w-4xl space-y-5">
-                {messages.map((msg) => (
-                  <ChatMessageBubble
-                    key={msg.id}
-                    message={msg}
-                    onDelete={
-                      sending || msg.isStreaming || msg.isQueued
-                        ? undefined
-                        : () => deleteMessage(msg.id)
-                    }
-                  />
-                ))}
-                <div ref={bottomRef} />
-              </div>
-            </main>
-          </div>
+          <div className="flex min-h-0 flex-1">
+            <section className="flex min-w-0 flex-1 flex-col">
+              <main ref={scrollContainerRef} className="min-h-0 flex-1 overflow-y-auto px-7 py-6">
+                {notice && <div className="mx-auto mb-4 max-w-4xl rounded-2xl border border-amber-200 bg-amber-50/80 p-3 text-sm text-amber-700 backdrop-blur">{notice}</div>}
+                <div className="mx-auto max-w-4xl space-y-5">
+                  {messages.length === 0 && (
+                    <div className="mx-auto mt-10 max-w-xl rounded-[28px] border border-white/80 bg-white/70 p-8 text-center shadow-xl shadow-indigo-100/70 backdrop-blur">
+                      <AiSquareMascot compact className="mx-auto h-24 w-24" />
+                      <h2 className="mt-4 text-xl font-black text-slate-900">开始一场多 AI 群聊</h2>
+                      <p className="mt-2 text-sm leading-6 text-slate-500">
+                        输入 @ 选择指定 AI，或使用 @全部AI 让房间成员共同发言。
+                      </p>
+                    </div>
+                  )}
+                  {messages.map((msg) => {
+                    const member = detail?.members.find(
+                      (m) => m.id === msg.senderId || m.memberId === msg.senderId,
+                    );
+                    return (
+                      <ChatMessageBubble
+                        key={msg.id}
+                        message={msg}
+                        avatar={member?.iconUrl ?? undefined}
+                        onDelete={
+                          sending || msg.isStreaming || msg.isQueued
+                            ? undefined
+                            : () => deleteMessage(msg.id)
+                        }
+                      />
+                    );
+                  })}
+                  <div ref={bottomRef} />
+                </div>
+              </main>
 
-          <form onSubmit={send} className="border-t border-slate-200/70 bg-white/60 px-6 py-4 backdrop-blur-xl">
-            <MentionComposer
-              aiNames={aiMembers.map((m) => m.displayName)}
-              mentionTags={mentionTags}
-              text={input}
-              showMention={showMention}
-              sending={sending}
-              onMentionTagsChange={setMentionTags}
-              onTextChange={setInput}
-              onShowMentionChange={setShowMention}
-              onSubmit={() => send()}
-            />
-          </form>
+              <form onSubmit={send} className="border-t border-white/70 bg-white/55 px-7 py-4 backdrop-blur-2xl">
+                <MentionComposer
+                  aiNames={aiMembers.map((m) => m.displayName)}
+                  mentionTags={mentionTags}
+                  text={input}
+                  showMention={showMention}
+                  sending={sending}
+                  onMentionTagsChange={setMentionTags}
+                  onTextChange={setInput}
+                  onShowMentionChange={setShowMention}
+                  onSubmit={() => send()}
+                />
+              </form>
+            </section>
+
+            <aside className="hidden min-h-0 w-[292px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-white/70 bg-white/55 px-4 py-5 backdrop-blur-2xl xl:flex">
+              <section className="rounded-[26px] bg-white/80 p-4 shadow-sm ring-1 ring-white">
+                <div className="mb-3 flex items-center justify-between">
+                  <h3 className="text-sm font-black text-slate-800">聊天室成员</h3>
+                  <span className="text-xs font-bold text-slate-400">{detail?.members.length ?? 0}</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {detail?.members.map((member) => (
+                    <span
+                      key={member.id}
+                      className="group inline-flex items-center gap-2 rounded-2xl bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-600 ring-1 ring-slate-100"
+                    >
+                      {member.iconUrl?.startsWith('http') ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={member.iconUrl} alt={member.displayName} className="h-7 w-7 rounded-full object-cover" />
+                      ) : (
+                        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-brand-400 to-violet-500 text-xs font-black text-white">
+                          {memberBadge(member)}
+                        </span>
+                      )}
+                      <span className="max-w-[98px] truncate">{member.memberType === 'USER' ? '我' : member.displayName}</span>
+                      {member.memberType !== 'USER' && (
+                        <button className="text-slate-300 transition hover:text-red-500" onClick={() => removeMember(member.id)}>
+                          ×
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              </section>
+
+              <section className="rounded-[26px] bg-white/80 p-4 shadow-sm ring-1 ring-white">
+                <h3 className="mb-3 text-sm font-black text-slate-800">快捷功能</h3>
+                <div className="grid grid-cols-2 gap-3">
+                  <button type="button" onClick={() => setSettingsOpen(true)} className="rounded-2xl bg-gradient-to-br from-sky-400 to-brand-500 p-3 text-left text-xs font-bold text-white shadow-lg shadow-brand-500/20">
+                    群聊设置
+                  </button>
+                  <button type="button" onClick={() => router.push('/profile')} className="rounded-2xl bg-gradient-to-br from-violet-400 to-purple-500 p-3 text-left text-xs font-bold text-white shadow-lg shadow-violet-500/20">
+                    信息选择
+                  </button>
+                  <button type="button" disabled={!messages.length || sending} onClick={clearMessages} className="rounded-2xl bg-emerald-50 p-3 text-left text-xs font-bold text-emerald-600 disabled:opacity-50">
+                    清空记录
+                  </button>
+                  <button type="button" onClick={() => setWizardOpen(true)} className="rounded-2xl bg-rose-50 p-3 text-left text-xs font-bold text-rose-500">
+                    新建聊天
+                  </button>
+                </div>
+              </section>
+
+              <section className="rounded-[26px] bg-white/80 p-4 shadow-sm ring-1 ring-white">
+                <h3 className="mb-3 text-sm font-black text-slate-800">热门角色</h3>
+                <div className="space-y-3">
+                  {aiMembers.slice(0, 4).map((member) => (
+                    <div key={member.id} className="flex items-center gap-3">
+                      {member.iconUrl?.startsWith('http') ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={member.iconUrl} alt={member.displayName} className="h-9 w-9 rounded-2xl object-cover" />
+                      ) : (
+                        <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-400 to-brand-500 text-xs font-black text-white">
+                          {memberBadge(member)}
+                        </span>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-bold text-slate-700">{member.displayName}</div>
+                        <div className="text-[11px] text-slate-400">{member.tier === 'ADVANCED' ? '高级模型' : '普通模型'}</div>
+                      </div>
+                    </div>
+                  ))}
+                  {aiMembers.length === 0 && <p className="text-xs leading-5 text-slate-400">还没有 AI 成员，去群聊设置中添加。</p>}
+                </div>
+              </section>
+
+              <section className="mt-auto rounded-[26px] bg-gradient-to-br from-brand-500 to-violet-500 p-4 text-white shadow-xl shadow-brand-500/20">
+                <div className="text-xs opacity-80">当前套餐</div>
+                <div className="mt-1 text-lg font-black">{me?.plan.name ?? '免费版'}</div>
+                <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                  <div className="rounded-2xl bg-white/15 p-2">普通 {me?.quota?.normalRemaining ?? 0}</div>
+                  <div className="rounded-2xl bg-white/15 p-2">高级 {me?.quota?.advancedRemaining ?? 0}</div>
+                </div>
+              </section>
+            </aside>
+          </div>
         </div>
       </AppShell>
 

@@ -38,7 +38,7 @@ export default function ProfilePage() {
 
   return (
     <AppShell>
-      <main className="mx-auto max-w-6xl p-8">
+      <main className="mx-auto h-full max-w-6xl overflow-y-auto p-8">
         <h1 className="text-2xl font-bold text-slate-900">个人中心</h1>
         <p className="mt-1 text-slate-500">管理订阅套餐。模型供应商与 AI 角色请在侧边栏「设置」中配置。</p>
 

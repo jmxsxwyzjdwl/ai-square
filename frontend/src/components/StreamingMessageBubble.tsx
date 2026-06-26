@@ -22,9 +22,34 @@ function getAvatarGradient(name: string) {
   return AVATAR_GRADIENTS[Math.abs(hash) % AVATAR_GRADIENTS.length];
 }
 
-function Avatar({ name, size = 'sm' }: { name: string; size?: 'sm' | 'md' }) {
+function Avatar({ name, avatar, size = 'sm' }: { name: string; avatar?: string; size?: 'sm' | 'md' }) {
   const dim = size === 'md' ? 'h-9 w-9' : 'h-8 w-8';
   const text = size === 'md' ? 'text-sm' : 'text-xs';
+
+  // 自定义图片头像
+  if (avatar?.startsWith('http')) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={avatar}
+        alt={name}
+        className={`${dim} shrink-0 rounded-full object-cover shadow-sm`}
+      />
+    );
+  }
+
+  // emoji 或短文本头像
+  if (avatar) {
+    return (
+      <div
+        className={`flex ${dim} shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${getAvatarGradient(name)} text-base shadow-sm`}
+      >
+        {avatar}
+      </div>
+    );
+  }
+
+  // 默认：首字母 + 渐变色
   const initial = name.slice(0, 1).toUpperCase();
   return (
     <div
@@ -67,9 +92,11 @@ function StreamingStatus({ message }: { message: ChatMessage }) {
 
 export function ChatMessageBubble({
   message,
+  avatar,
   onDelete,
 }: {
   message: ChatMessage;
+  avatar?: string;
   onDelete?: () => void;
 }) {
   const mine = message.senderType === 'USER';
@@ -95,7 +122,7 @@ export function ChatMessageBubble({
             <MarkdownContent content={message.content} variant="light" />
           </div>
         </div>
-        <Avatar name="我" />
+        <Avatar name="我" avatar={avatar} />
       </div>
     );
   }
@@ -103,7 +130,7 @@ export function ChatMessageBubble({
   if (!isLive) {
     return (
       <div className="msg-enter group flex items-start gap-2.5">
-        <Avatar name={message.senderName} />
+        <Avatar name={message.senderName} avatar={avatar} />
         <div className="flex flex-col items-start">
           <div className="mb-1 ml-1 flex items-center text-xs font-medium text-slate-500">
             {message.senderName}
@@ -126,14 +153,16 @@ export function ChatMessageBubble({
     );
   }
 
-  return <LiveAiMessageBubble message={message} onDelete={onDelete} />;
+  return <LiveAiMessageBubble message={message} avatar={avatar} onDelete={onDelete} />;
 }
 
 function LiveAiMessageBubble({
   message,
+  avatar,
   onDelete,
 }: {
   message: ChatMessage;
+  avatar?: string;
   onDelete?: () => void;
 }) {
   const [thinkingOpen, setThinkingOpen] = useState(true);
@@ -144,7 +173,7 @@ function LiveAiMessageBubble({
   if (message.isError) {
     return (
       <div className="msg-enter group flex items-start gap-2.5">
-        <Avatar name={message.senderName} />
+        <Avatar name={message.senderName} avatar={avatar} />
         <AiShell name={message.senderName} status={<StreamingStatus message={message} />} onDelete={onDelete}>
           <p className="text-sm text-red-600">{message.errorMsg ?? '调用失败'}</p>
         </AiShell>
@@ -154,7 +183,7 @@ function LiveAiMessageBubble({
 
   return (
     <div className="msg-enter group flex items-start gap-2.5">
-      <Avatar name={message.senderName} />
+      <Avatar name={message.senderName} avatar={avatar} />
       <AiShell name={message.senderName} status={<StreamingStatus message={message} />} onDelete={onDelete}>
         {hasThinking && (
           <div className="mb-3 rounded-xl border border-violet-100 bg-violet-50/50">
