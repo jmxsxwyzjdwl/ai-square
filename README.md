@@ -1,197 +1,106 @@
-# AI Square — AI 聚合群聊平台
+# API Forge（原 Copy XHR）
 
+Chrome DevTools 扩展：**接口排查报告**一键生成。融合 [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp) 的网络能力思路，面向前端日常联调、发给后端、对接 Cursor AI。
 
+## 功能概览
 
-网页版 AI 聚合聊天平台：群聊室模式，一个房间可拉入多个 AI，支持 `@指定AI` / `@全部AI` 对话。需求详见 [agent.md](./agent.md)。
+| 能力 | 说明 |
+|------|------|
+| **HAR 同步** | 从 Network 拉取完整 HAR（含 Preserve log 历史），不必先打开本面板 |
+| **实时监听** | 新请求自动入列表 |
+| **重发调试** | 选中请求后可编辑 Query / Body 并在页面内重发 |
+| **复制最新** | 一键复制刚完成的请求（对标 MCP `get_network_request` 场景） |
+| **类型过滤** | XHR / Fetch / Preflight / WS / Script / Doc / Other 多选 |
+| **失败过滤** | 仅显示 4xx / 5xx |
+| **耗时分解** | blocked、dns、ssl、connect、send、**TTFB (wait)**、receive |
+| **Initiator** | 请求发起栈摘要 |
+| **控制台关联** | 注入采集页内 error/warn，按请求时间 ±8s 打包 |
+| **导出** | 复制 JSON / Markdown / curl；**下载 JSON**；**下载 HAR 单条片段** |
+| **脱敏** | Authorization、Cookie、token 等（可关） |
+| **分页** | 每页 25 条，适合长列表 |
 
+## 安装
 
+1. Chrome 打开 `chrome://extensions`
+2. 开启 **开发者模式**
+3. **加载已解压的扩展程序** → 选择 `copy-xhr` 目录
+4. 若曾装过旧版，点扩展卡片 **重新加载**
 
-## 快速启动（推荐：无需 Docker）
+## 使用（3 步）
 
-sk-qXsLHNGNnNo1GEfcYaQuBeuatBh82RmqRLZgsDXrprAhUWFb
+1. 打开业务页，**F12** → 顶部选 **API Forge** 面板  
+2. Network 勾选 **Preserve log**，点 **同步 HAR**（或直接在页面调接口）  
+3. 点击列表中的请求 → **复制 JSON** / **复制 Markdown**；或点 **复制最新**
 
-前置：**Node.js 22+**、**PostgreSQL 16+**（本机安装即可）
+**快捷操作**
 
+- 双击列表项 → 直接复制 JSON  
+- `Ctrl+Enter` → 复制当前选中项 JSON  
 
+## 与 chrome-devtools-mcp 如何配合
 
-详细步骤见 **[docs/LOCAL_DEV.md](./docs/LOCAL_DEV.md)**。
+| 场景 | 用 API Forge 扩展 | 用 Cursor + chrome-devtools-mcp |
+|------|------------------------|--------------------------------|
+| 已登录内网、发给后端 | ✅ 复制/下载报告 | |
+| AI 分析性能、批量扫请求 | | ✅ `list_network_requests` |
+| 自动化点页面、录 trace | | ✅ Puppeteer + Performance 工具 |
 
+Cursor MCP 配置示例：
 
-
-```powershell
-
-# 1. 初始化数据库（仅首次，需 psql）
-
-psql -U postgres -f scripts/init-local-db.sql
-
-
-
-# 2. 配置 backend/.env（首次）
-
-cd backend
-
-copy .env.example .env
-
-
-
-# 3. 安装依赖 + 建表 + 种子数据
-
-cd ..
-
-npm install
-
-npm run setup
-
-
-
-# 4. 同时启动前后端
-
-npm run dev
-
+```json
+{
+  "mcpServers": {
+    "chrome-devtools": {
+      "command": "npx",
+      "args": ["-y", "chrome-devtools-mcp@latest", "--autoConnect"]
+    }
+  }
+}
 ```
 
+需在 Chrome `chrome://inspect/#remote-debugging` 开启远程调试；敏感环境勿对含机密页面开 Agent。
 
+## 报告 JSON 结构（v2）
 
-访问：
-
-
-
-- 前端：http://localhost:3000
-
-- 后端健康检查：http://localhost:3001/api/health
-
-
-
-> **Redis 可选**：默认 `REDIS_URL=memory://local`，无需安装 Redis。生产环境请改用真实 Redis。
-
-
-
-## Docker 启动（可选）
-
-
-
-若已安装 Docker Desktop：
-
-
-
-```bash
-
-docker compose up --build
-
+```json
+{
+  "meta": { "copiedAt", "pageUrl", "resourceType", "startedDateTime", "reporterVersion" },
+  "request": { "method", "url", "query", "headers", "body", "bodyEncoding" },
+  "response": { "status", "headers", "body", "timingMs", "timings": { "wait", "dns", ... } },
+  "initiator": { "type", "url", "lineNumber", "stack" },
+  "console": [{ "t", "level", "text", "stack" }],
+  "curl": "..."
+}
 ```
 
-
-
-## 当前进度
-
-
-
-- ✅ 数据库设计（10 张表，见 [docs/DATABASE.md](./docs/DATABASE.md)）
-
-- ✅ 后端完整 MVP：Auth、聊天室、@ 解析、多 AI SSE、扣费、管理后台
-
-- ✅ 前端完整 MVP：登录、聊天室、个人中心、管理后台
-
-- ✅ 本地开发：Node + PostgreSQL，Redis 可内存替代
-
-
-
-## 目录结构
-
-
+## 项目结构
 
 ```
-
-ai-square/
-
-├── package.json          # 根目录 npm run dev / setup
-
-├── scripts/              # 本地 DB 初始化 SQL
-
-├── docs/LOCAL_DEV.md     # 无 Docker 开发指南
-
-├── docker-compose.yml    # 可选 Docker 编排
-
-├── frontend/             # Next.js 前端
-
-└── backend/              # NestJS 后端
-
+copy-xhr/
+├── manifest.json
+├── devtools.html / devtools.js
+├── panel.html / panel.css / panel.js
+└── lib/
+    ├── harStore.js       # HAR + 实时请求仓库
+    ├── consoleCapture.js # 页面 console 采集
+    ├── formatRequest.js  # 报告组装
+    ├── exportUtil.js     # 文件下载
+    ├── parseBody.js
+    └── sanitize.js
 ```
 
+## 常见问题
 
+**列表为空？**  
+点 **同步 HAR**；确认 Network 有请求且 Preserve log 已开；勾选 XHR/Fetch 类型。
 
-## 预设账号（种子数据）
+**响应体为空？**  
+HAR 未缓存 body 时，在 Network 里重新触发该请求后再复制；或选列表里带 `getContent` 的最新记录。
 
+**控制台关联不全？**  
+仅采集**注入后**的 console；刷新页面后会重新注入。跨域 iframe 内日志可能采不到。
 
-sk-IP2ly5ONjm79tsQPRZrMz6HzYRTLs7GwtrmtixhXbL5gkM7K
-| 角色 | 邮箱 | 密码 |
+## 版本
 
-| ---- | ---- | ---- |
-
-| 管理员 | admin@ai-square.local | Admin@123456 |
-
-| 测试用户 | test@ai-square.local | Test@123456 |
-
-
-
-## 常用页面
-
-
-
-- `/login` — 登录
-
-- `/chat` — AI 聊天室
-
-- `/profile` — 个人中心、订阅、私有模型
-
-- `/admin` — 管理后台（管理员）
-
-
-
-## 常用命令
-
-
-
-| 命令 | 作用 |
-
-| ---- | ---- |
-
-| `npm run dev` | 根目录同时启动前后端 |
-
-| `npm run setup` | 安装依赖 + 迁移 + 种子数据 |
-
-| `cd backend && npm run start:dev` | 仅启动后端 |
-
-| `cd frontend && npm run dev` | 仅启动前端 |
-
-
-
-## 环境变量
-
-
-
-见 `backend/.env.example`：
-
-
-
-- `DATABASE_URL` — PostgreSQL 连接（必填）
-
-- `REDIS_URL` — `memory://local` 或 `redis://localhost:6379`
-
-- `ENCRYPTION_KEY` — 64 位 hex，加密模型 API Key
-
-- `MOCK_PAYMENT=true` — 本地模拟订阅开通
-
-
-
-## 注意事项
-
-
-
-- 平台/私有模型调用需配置可用 API Key。
-
-- `ENCRYPTION_KEY` 更换后旧 Key 无法解密。
-
-- 生产部署请使用真实 Redis，勿用 `memory://local`。
-
-
+- **2.0.0** — API Forge：HAR 同步、控制台关联、Initiator、耗时、分页、下载  
+- 1.0.0 — 初始 Copy XHR 面板

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="35%" r="80%">
+      <stop offset="0%" stop-color="#3a4a5c"/>
+      <stop offset="100%" stop-color="#2D3748"/>
+    </radialGradient>
+    <linearGradient id="metal" x1="0" y1="36" x2="0" y2="84" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8EC5F5"/>
+      <stop offset="50%" stop-color="#4A90E2"/>
+      <stop offset="100%" stop-color="#5B6B80"/>
+    </linearGradient>
+    <linearGradient id="brace" x1="0" y1="30" x2="0" y2="98" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6BA4E8"/>
+      <stop offset="100%" stop-color="#4A6580"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Dark blue-gray background -->
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+
+  <!-- Gear (subtle, behind everything) -->
+  <g transform="translate(64 64)" opacity="0.15">
+    <circle r="44" fill="none" stroke="#8EC5F5" stroke-width="2.5"/>
+    <circle r="15" fill="none" stroke="#8EC5F5" stroke-width="2"/>
+    <rect x="-5" y="-56" width="10" height="12" rx="2" fill="#8EC5F5"/>
+    <rect x="-5" y="-56" width="10" height="12" rx="2" fill="#8EC5F5" transform="rotate(45)"/>
+    <rect x="-5" y="-56" width="10" height="12" rx="2" fill="#8EC5F5" transform="rotate(90)"/>
+    <rect x="-5" y="-56" width="10" height="12" rx="2" fill="#8EC5F5" transform="rotate(135)"/>
+    <rect x="-5" y="-56" width="10" height="12" rx="2" fill="#8EC5F5" transform="rotate(180)"/>
+    <rect x="-5" y="-56" width="10" height="12" rx="2" fill="#8EC5F5" transform="rotate(225)"/>
+    <rect x="-5" y="-56" width="10" height="12" rx="2" fill="#8EC5F5" transform="rotate(270)"/>
+    <rect x="-5" y="-56" width="10" height="12" rx="2" fill="#8EC5F5" transform="rotate(315)"/>
+  </g>
+
+  <!-- Left brace { -->
+  <path d="M32 34 C 24 34, 22 38, 22 46 L 22 58 C 22 62, 20 64, 16 64 C 20 64, 22 66, 22 70 L 22 82 C 22 90, 24 94, 32 94"
+    stroke="url(#brace)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+
+  <!-- Right brace } -->
+  <path d="M96 34 C 104 34, 106 38, 106 46 L 106 58 C 106 62, 108 64, 112 64 C 108 64, 106 66, 106 70 L 106 82 C 106 90, 104 94, 96 94"
+    stroke="url(#brace)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+
+  <!-- API text -->
+  <text x="64" y="78" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="38" font-weight="bold" fill="url(#metal)" letter-spacing="-1">API</text>
+</svg>

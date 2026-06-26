@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>API Forge</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <header class="shell">
+      <div class="shell__head">
+        <div class="shell__brand">
+          <img class="shell__logo" src="icons/icon48.png" width="28" height="28" alt="" />
+          <div class="shell__brand-text">
+            <h1 class="shell__title">API Forge</h1>
+            <span class="shell__subtitle">API 探索 / 调试 / AI 分析</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="shell__bar">
+        <input
+          id="filterInput"
+          class="input"
+          type="search"
+          placeholder="Search URL"
+          autocomplete="off"
+        />
+        <button id="btnRefreshHar" type="button" class="btn">同步</button>
+        <button id="btnCopyLatest" type="button" class="btn">最新</button>
+      </div>
+
+      <div id="typeFilters" class="filters"></div>
+
+      <div class="shell__opts">
+        <label class="opt"><input id="sanitizeToggle" type="checkbox" checked /><span>脱敏</span></label>
+        <label class="opt"><input id="includeConsole" type="checkbox" checked /><span>控制台</span></label>
+        <label class="opt"><input id="onlyFailed" type="checkbox" /><span>仅失败</span></label>
+        <span class="shell__opts-spacer"></span>
+        <button id="btnClear" type="button" class="btn btn--mute btn--mini">清空</button>
+      </div>
+
+      <div class="shell__actions">
+        <button
+          id="btnCopySlim"
+          type="button"
+          class="btn btn--fill"
+          disabled
+          title="URL、状态码、传参、响应"
+        >
+          复制关键信息
+        </button>
+        <div class="shell__group">
+          <button id="btnCopyJson" type="button" class="btn" disabled>JSON 格式</button>
+          <button id="btnCopyMd" type="button" class="btn" disabled>Markdown</button>
+          <button id="btnCopyCurl" type="button" class="btn" disabled>curl 命令</button>
+          <button id="btnDownload" type="button" class="btn" disabled>下载</button>
+          <button id="btnHar" type="button" class="btn" disabled>HAR 文件</button>
+        </div>
+      </div>
+
+      <div class="shell__foot">
+        <button id="btnPrev" type="button" class="btn btn--sq" disabled aria-label="上一页">‹</button>
+        <span id="pageInfo" class="shell__page">—</span>
+        <button id="btnNext" type="button" class="btn btn--sq" disabled aria-label="下一页">›</button>
+      </div>
+    </header>
+
+    <div id="resendModal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="resendModalTitle">
+      <div class="modal__backdrop" data-modal-close></div>
+      <div class="modal__dialog">
+        <div class="modal__header">
+          <h2 id="resendModalTitle" class="modal__title">重发请求</h2>
+          <button type="button" class="modal__close" data-modal-close aria-label="关闭">×</button>
+        </div>
+        <div id="resendModalContent" class="modal__body"></div>
+        <div id="resendModalFooter" class="modal__footer"></div>
+      </div>
+    </div>
+
+    <div class="list-panel">
+      <ul id="requestList" class="list"></ul>
+    </div>
+
+    <div id="toast" class="toast" hidden role="status"></div>
+
+    <script src="lib/parseBody.js"></script>
+    <script src="lib/sanitize.js"></script>
+    <script src="lib/harStore.js"></script>
+    <script src="lib/consoleCapture.js"></script>
+    <script src="lib/formatRequest.js"></script>
+    <script src="lib/formatSlim.js"></script>
+    <script src="lib/exportUtil.js"></script>
+    <script src="lib/jsonEditor.js"></script>
+    <script src="lib/jsonViewer.js"></script>
+    <script src="lib/jsonLocate.js"></script>
+    <script src="lib/jsonDataFilter.js"></script>
+    <script src="lib/responseAi.js"></script>
+    <script src="lib/resendRequest.js"></script>
+    <script src="panel.js"></script>
+  </body>
+</html>
