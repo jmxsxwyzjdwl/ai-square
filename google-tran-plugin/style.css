@@ -1,0 +1,4 @@
+/* Shadow DOM 内样式由 content 注入；此处为 content_scripts 备用 */
+#llm-translate-host {
+  all: initial;
+}

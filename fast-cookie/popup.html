@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>cookie快传</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <main class="wrap">
+    <header class="hero">
+      <div class="hero-brand">
+        <img class="hero-logo" src="icons/logo.svg" width="44" height="44" alt="" decoding="async" />
+        <div class="hero-text">
+          <div class="hero-top">
+            <h1 class="hero-title">cookie快传</h1>
+            <span class="pill" id="windowModePill">当前窗口</span>
+          </div>
+          <p class="hero-lead">把当前标签的会话 Cookie 一键同步到所选站点。</p>
+        </div>
+      </div>
+    </header>
+
+    <section class="card">
+      <h2 class="card-kicker">标签页</h2>
+      <div class="field">
+        <span>来源标签页（当前激活）</span>
+        <p id="activeSrcInfo" class="active-src-info">加载中…</p>
+      </div>
+      <div class="field">
+        <span id="dstModeLabel">Cookie 传到</span>
+        <div class="dst-mode-segmented" role="radiogroup" aria-labelledby="dstModeLabel">
+          <label class="dst-mode-option">
+            <input type="radio" name="dstMode" value="normal" id="dstModeNormal" />
+            <span>普通窗口</span>
+          </label>
+          <label class="dst-mode-option">
+            <input type="radio" name="dstMode" value="incognito" id="dstModeIncognito" />
+            <span>无痕窗口</span>
+          </label>
+        </div>
+      </div>
+      <div class="field">
+        <span class="field-label" id="dstFieldLabel">目标标签页（上方所选环境；不含来源站点；同 host 一项）</span>
+        <div class="custom-select" id="dstSelectRoot">
+          <button
+            type="button"
+            class="custom-select-trigger"
+            id="dstTabTrigger"
+            aria-haspopup="listbox"
+            aria-expanded="false"
+            aria-controls="dstTabList"
+            aria-labelledby="dstFieldLabel dstTabValueText"
+          >
+            <span class="custom-select-value" id="dstTabValueText">加载中…</span>
+            <span class="custom-select-chevron" aria-hidden="true"></span>
+          </button>
+          <ul class="custom-select-list" id="dstTabList" role="listbox" hidden></ul>
+          <select id="dstTab" class="custom-select-native" tabindex="-1" aria-hidden="true"></select>
+        </div>
+      </div>
+
+      <div class="sync-block">
+        <h2 class="sync-title">同步 Cookie</h2>
+        <p class="hint small">
+          从<strong>当前激活标签</strong>读取；先用上方选项选择写入<strong>普通</strong>或<strong>无痕</strong>环境，再选目标站点。可跨环境同步（写入对应 Cookie 存储）。跨主域名时可能部分失败，见日志。
+        </p>
+        <div class="row row-primary">
+          <button type="button" id="btnSyncCookies" class="btn primary">同步到目标标签页</button>
+        </div>
+        <pre id="syncLog" class="log" hidden role="log" aria-live="polite"></pre>
+      </div>
+
+      <div class="row row-tabs-actions">
+        <button type="button" id="btnRefreshTabs" class="btn secondary">刷新列表</button>
+      </div>
+    </section>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

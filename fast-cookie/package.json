@@ -1,0 +1,12 @@
+{
+  "name": "cookie-fastpass",
+  "version": "0.0.1",
+  "private": true,
+  "description": "从当前标签读取 Cookie，一键同步到所选站点",
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2"
+  }
+}

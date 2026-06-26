@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none" role="img" aria-label="cookie kuaichuan">
+  <title>cookie kuaichuan</title>
+  <defs>
+    <linearGradient id="ck-bg" x1="8" y1="12" x2="120" y2="116" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1a2332"/>
+      <stop offset="1" stop-color="#0f141c"/>
+    </linearGradient>
+    <linearGradient id="ck-amber" x1="36" y1="28" x2="112" y2="100" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f4c46a"/>
+      <stop offset="1" stop-color="#e9a545"/>
+    </linearGradient>
+    <linearGradient id="ck-glow" x1="72" y1="40" x2="104" y2="88" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#e9a545" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#e9a545" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="url(#ck-bg)"/>
+  <rect x="1.5" y="1.5" width="125" height="125" rx="28.5" stroke="url(#ck-amber)" stroke-opacity="0.4" stroke-width="3"/>
+  <path stroke="url(#ck-amber)" stroke-linecap="round" stroke-width="4" opacity="0.45" d="M22 48h22M16 64h30M20 80h18"/>
+  <ellipse cx="72" cy="66" rx="40" ry="34" fill="url(#ck-glow)"/>
+  <path
+    stroke="url(#ck-amber)"
+    stroke-width="5"
+    stroke-linejoin="round"
+    d="M48 58c0-18 16-28 34-28 10 0 18 4 22 10 8-4 18-2 24 4 6 8 4 22-6 30 2 10-2 22-12 28-14 10-38 8-52-6-10-10-12-24-10-38z"
+  />
+  <circle cx="58" cy="52" r="5" fill="url(#ck-amber)"/>
+  <circle cx="82" cy="50" r="4" fill="url(#ck-amber)"/>
+  <circle cx="72" cy="68" r="4.5" fill="url(#ck-amber)"/>
+  <circle cx="92" cy="66" r="3.5" fill="url(#ck-amber)" opacity="0.9"/>
+  <path
+    stroke="url(#ck-amber)"
+    stroke-width="5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    d="M94 64h18m-10-12 12 12-12 12"
+  />
+</svg>
