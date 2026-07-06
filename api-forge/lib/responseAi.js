@@ -2,7 +2,6 @@
  * 响应数据 · 大模型问答与定位
  */
 (function (global) {
-  const BASE_URL = 'http://192.168.40.113:8088';
   const STORAGE_KEY = 'copyXhr_llm_config';
   const MAX_DATA_CHARS = 120000;
   const MAX_ANCHOR_CHIPS = 50;
@@ -164,26 +163,9 @@
     return (mode === 'stats' || mode === 'locate') && !!(actions && actions.filterFn);
   }
 
-  function fetchModels() {
-    return fetch(BASE_URL + '/api/pricing')
-      .then(function (res) {
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        return res.json();
-      })
-      .then(function (json) {
-        if (!json.success || !Array.isArray(json.data)) {
-          throw new Error('接口返回格式异常');
-        }
-        return json.data
-          .map(function (item) {
-            return item.model_name;
-          })
-          .filter(Boolean);
-      });
-  }
-
-  function chatCompletion(apiKey, model, messages, signal) {
-    return fetch(BASE_URL + '/v1/chat/completions', {
+  function chatCompletion(baseUrl, apiKey, model, messages, signal) {
+    var normalizedBase = baseUrl.replace(/\/+$/, '');
+    return fetch(normalizedBase + '/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -464,7 +446,6 @@
           : null;
 
     const config = loadConfig();
-    let models = [];
     let messages = [];
     let sending = false;
 
@@ -482,78 +463,37 @@
     const configRow = document.createElement('div');
     configRow.className = 'response-ai__config';
     configRow.innerHTML =
+      '<label class="response-ai__field response-ai__field--base">' +
+      '<span class="response-ai__label">Base URL</span>' +
+      '<input type="text" data-field="baseUrl" class="input response-ai__apikey" placeholder="https://api.example.com" autocomplete="off" />' +
+      '</label>' +
       '<label class="response-ai__field">' +
       '<span class="response-ai__label">API Key</span>' +
-      '<input type="password" class="input response-ai__apikey" placeholder="请输入 API Key" autocomplete="off" />' +
+      '<input type="password" data-field="apiKey" class="input response-ai__apikey" placeholder="请输入 API Key" autocomplete="off" />' +
       '</label>' +
       '<label class="response-ai__field response-ai__field--model">' +
       '<span class="response-ai__label">模型</span>' +
-      '<div class="dd response-ai__model" tabindex="0">' +
-        '<div class="dd__trigger"><span class="dd__text">加载中…</span><span class="dd__arrow">&#9662;</span></div>' +
-        '<div class="dd__menu"></div>' +
-      '</div>' +
-      '</label>' +
-      '<button type="button" class="btn btn--mini response-ai__reload" title="刷新模型列表">刷新</button>';
+      '<input type="text" data-field="model" class="input response-ai__apikey" placeholder="模型 ID，如 gpt-4o-mini" autocomplete="off" />' +
+      '</label>';
     block.appendChild(configRow);
 
-    const apiKeyInput = configRow.querySelector('.response-ai__apikey');
-    const modelSelect = configRow.querySelector('.response-ai__model');
-    const btnReload = configRow.querySelector('.response-ai__reload');
+    const baseUrlInput = configRow.querySelector('[data-field="baseUrl"]');
+    const apiKeyInput = configRow.querySelector('[data-field="apiKey"]');
+    const modelInput = configRow.querySelector('[data-field="model"]');
 
-    // --- 自定义下拉框逻辑 ---
-    var ddTrigger = modelSelect.querySelector('.dd__trigger');
-    var ddText = modelSelect.querySelector('.dd__text');
-    var ddMenu = modelSelect.querySelector('.dd__menu');
-    var ddValue = '';
-    var ddItems = [];
-
-    function ddClose() {
-      modelSelect.classList.remove('dd--open');
-    }
-
-    ddTrigger.addEventListener('click', function (e) {
-      e.stopPropagation();
-      modelSelect.classList.toggle('dd--open');
-    });
-
-    document.addEventListener('click', function (e) {
-      if (!modelSelect.contains(e.target)) ddClose();
-    });
-
-    ddMenu.addEventListener('click', function (e) {
-      var item = e.target.closest('.dd__item');
-      if (!item) return;
-      ddValue = item.getAttribute('data-value');
-      ddText.textContent = item.textContent;
-      ddItems.forEach(function (el) { el.classList.remove('dd__item--active'); });
-      item.classList.add('dd__item--active');
-      ddClose();
-      saveConfig({ model: ddValue });
-    });
-
-    // 暴露与 <select> 兼容的 API
-    Object.defineProperty(modelSelect, 'value', {
-      get: function () { return ddValue; },
-      set: function (v) {
-        ddValue = v || '';
-        var found = false;
-        ddItems.forEach(function (el) {
-          var isActive = el.getAttribute('data-value') === ddValue;
-          el.classList.toggle('dd__item--active', isActive);
-          if (isActive) { ddText.textContent = el.textContent; found = true; }
-        });
-        if (!found && ddItems.length) {
-          ddText.textContent = ddItems[0].textContent;
-          ddValue = ddItems[0].getAttribute('data-value');
-          ddItems[0].classList.add('dd__item--active');
-        }
-      },
-      configurable: true,
+    baseUrlInput.value = config.baseUrl || '';
+    baseUrlInput.addEventListener('change', function () {
+      saveConfig({ baseUrl: baseUrlInput.value.trim() });
     });
 
     apiKeyInput.value = config.apiKey || '';
     apiKeyInput.addEventListener('change', function () {
       saveConfig({ apiKey: apiKeyInput.value.trim() });
+    });
+
+    modelInput.value = config.model || '';
+    modelInput.addEventListener('change', function () {
+      saveConfig({ model: modelInput.value.trim() });
     });
 
     const chatEl = document.createElement('div');
@@ -658,50 +598,6 @@
       return msg;
     }
 
-    function setModels(list, err) {
-      ddMenu.innerHTML = '';
-      ddItems = [];
-      if (err) {
-        ddText.textContent = '加载失败';
-        return;
-      }
-      if (!list.length) {
-        ddText.textContent = '无可用模型';
-        return;
-      }
-      list.forEach(function (name) {
-        var item = document.createElement('div');
-        item.className = 'dd__item';
-        item.setAttribute('data-value', name);
-        item.textContent = name;
-        ddMenu.appendChild(item);
-        ddItems.push(item);
-      });
-      var saved = loadConfig().model;
-      if (saved && list.indexOf(saved) !== -1) {
-        modelSelect.value = saved;
-      } else if (list.length) {
-        modelSelect.value = list[0];
-      }
-    }
-
-    function loadModelList() {
-      ddMenu.innerHTML = '';
-      ddItems = [];
-      ddText.textContent = '加载中…';
-      fetchModels()
-        .then(function (list) {
-          models = list;
-          setModels(list);
-        })
-        .catch(function (e) {
-          setModels([], e.message);
-        });
-    }
-
-    btnReload.addEventListener('click', loadModelList);
-    loadModelList();
-
     let contextReady = !responseData || typeof responseData !== 'object';
     const systemMsg = appendMessage(
       'system',
@@ -799,17 +695,24 @@
 
     function sendQuestion() {
       const question = inputEl.value.trim();
+      const baseUrl = baseUrlInput.value.trim();
       const apiKey = apiKeyInput.value.trim();
-      const model = modelSelect.value;
+      const model = modelInput.value.trim();
 
       if (!question) return;
+      if (!baseUrl) {
+        appendMessage('error', '请先填写 Base URL');
+        baseUrlInput.focus();
+        return;
+      }
       if (!apiKey) {
         appendMessage('error', '请先填写 API Key');
         apiKeyInput.focus();
         return;
       }
       if (!model) {
-        appendMessage('error', '请选择模型，或点击刷新加载模型列表');
+        appendMessage('error', '请输入模型 ID');
+        modelInput.focus();
         return;
       }
       if (sending) return;
@@ -826,7 +729,7 @@
       setSending(true);
       const currentQuestion = question;
 
-      chatCompletion(apiKey, model, [{ role: 'system', content: SYSTEM_PROMPT }].concat(messages), currentAbort.signal)
+      chatCompletion(baseUrl, apiKey, model, [{ role: 'system', content: SYSTEM_PROMPT }].concat(messages), currentAbort.signal)
         .then(function (reply) {
           if (_aborted) {
             // fetch 完成但用户已点终止 → 丢弃结果
@@ -885,8 +788,6 @@
   }
 
   global.ApiReporterResponseAi = {
-    BASE_URL: BASE_URL,
     createResponseAiPanel: createResponseAiPanel,
-    fetchModels: fetchModels,
   };
 })(typeof window !== 'undefined' ? window : self);

@@ -1512,7 +1512,7 @@ mark.json-search.is-current {
 
 .response-ai__config {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px;
   flex-shrink: 0;
@@ -1528,6 +1528,11 @@ mark.json-search.is-current {
   gap: 3px;
   flex: 1;
   min-width: 80px;
+}
+
+.response-ai__field--base {
+  flex: 2;
+  min-width: 120px;
 }
 
 .response-ai__field--model {
